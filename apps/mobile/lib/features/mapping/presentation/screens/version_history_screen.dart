@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/state/auth_state.dart';
+import '../../../../core/state/spatial_state.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../versioning/domain/version_snapshot.dart';
+import '../../../versioning/presentation/widgets/version_diff_dialog.dart';
 import '../../../versioning/state/versioning_controller.dart';
 import '../../state/mapping_controller.dart';
 
@@ -12,7 +15,8 @@ class VersionHistoryScreen extends ConsumerStatefulWidget {
   const VersionHistoryScreen({super.key});
 
   @override
-  ConsumerState<VersionHistoryScreen> createState() => _VersionHistoryScreenState();
+  ConsumerState<VersionHistoryScreen> createState() =>
+      _VersionHistoryScreenState();
 }
 
 class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
@@ -20,15 +24,113 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
   void initState() {
     super.initState();
     Future.microtask(() {
-      final buildingId = ref.read(mappingProvider).building?.id ?? 'vit-ce';
+      final buildingId =
+          ref.read(spatialStateProvider).selectedBuilding?.id ??
+          ref.read(mappingProvider).building?.id ??
+          'vit-ce';
       ref.read(versioningProvider.notifier).fetchHistory(buildingId);
     });
+  }
+
+  Future<void> _confirmRollback(
+    BuildContext context,
+    VersionSnapshot item,
+    String buildingId,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Rollback to Version ${item.versionNumber}?'),
+        content: Text(
+          'This will restore the indoor map to snapshot "${item.versionTag}".\n\n'
+          'Change Summary: ${item.changeSummary}\n\n'
+          'A new sequential version will be published and active indoor map state will be refreshed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.orange,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Confirm Rollback'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && context.mounted) {
+      final messenger = ScaffoldMessenger.of(context);
+      final author = ref.read(authProvider).user?.name ?? 'nishant-creator';
+      final success = await ref
+          .read(versioningProvider.notifier)
+          .rollback(buildingId, item.versionNumber, author);
+
+      if (!context.mounted) return;
+
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            success
+                ? 'Successfully rolled back to version ${item.versionNumber}. Active map state refreshed.'
+                : 'Rollback failed: ${ref.read(versioningProvider).errorMessage ?? "Unknown error"}',
+          ),
+          backgroundColor: success ? AppColors.success : AppColors.error,
+        ),
+      );
+    }
+  }
+
+  Future<void> _compareVersionDiff(
+    BuildContext context,
+    VersionSnapshot item,
+    String buildingId,
+    List<VersionSnapshot> history,
+  ) async {
+    final targetVersion = item.versionNumber;
+    final currentIndex = history.indexWhere(
+      (h) => h.versionNumber == targetVersion,
+    );
+    final baseVersion = (currentIndex >= 0 && currentIndex + 1 < history.length)
+        ? history[currentIndex + 1].versionNumber
+        : (targetVersion > 1 ? targetVersion - 1 : 1);
+
+    final messenger = ScaffoldMessenger.of(context);
+    final diff = await ref
+        .read(versioningProvider.notifier)
+        .compare(buildingId, baseVersion, targetVersion);
+
+    if (!context.mounted) return;
+
+    if (diff != null) {
+      VersionDiffDialog.show(context, diff);
+    } else {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            ref.read(versioningProvider).errorMessage ??
+                'Failed to compute version diff.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final versionState = ref.watch(versioningProvider);
+    final spatialState = ref.watch(spatialStateProvider);
     final mappingState = ref.watch(mappingProvider);
+
+    final buildingId =
+        spatialState.selectedBuilding?.id ??
+        mappingState.building?.id ??
+        'vit-ce';
 
     return AppScaffold(
       title: 'Map Version History',
@@ -40,7 +142,11 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
             color: Colors.blueGrey.shade50,
             child: const Row(
               children: [
-                Icon(Icons.inventory_2_outlined, size: 20, color: Colors.blueGrey),
+                Icon(
+                  Icons.inventory_2_outlined,
+                  size: 20,
+                  color: Colors.blueGrey,
+                ),
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -52,10 +158,64 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
             ),
           ),
 
+          if (versionState.statusMessage != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              color: AppColors.success.withValues(alpha: 0.1),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.check_circle_outline,
+                    size: 16,
+                    color: AppColors.success,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      versionState.statusMessage!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.success,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          if (versionState.errorMessage != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              color: AppColors.error.withValues(alpha: 0.1),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.error_outline,
+                    size: 16,
+                    color: AppColors.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      versionState.errorMessage!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.error,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
           // Snapshots List
           Expanded(
             child: versionState.isLoading
                 ? const Center(child: CircularProgressIndicator())
+                : versionState.history.isEmpty
+                ? const Center(
+                    child: Text('No version snapshots recorded yet.'),
+                  )
                 : ListView.builder(
                     padding: const EdgeInsets.all(12),
                     itemCount: versionState.history.length,
@@ -67,7 +227,10 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
                             backgroundColor: AppColors.primary,
                             child: Text(
                               'v${item.versionNumber}',
-                              style: const TextStyle(color: Colors.white, fontSize: 12),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
                           title: Text(
@@ -78,16 +241,32 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
                             '${item.changeSummary}\nBy: ${item.createdBy}',
                           ),
                           isThreeLine: true,
-                          trailing: IconButton(
-                            icon: const Icon(Icons.restore, color: Colors.orange),
-                            tooltip: 'Rollback to this snapshot',
-                            onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('Rollback to snapshot v${item.versionNumber} initiated'),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.difference_outlined,
+                                  color: Colors.blue,
                                 ),
-                              );
-                            },
+                                tooltip: 'Visual Version Diff',
+                                onPressed: () => _compareVersionDiff(
+                                  context,
+                                  item,
+                                  buildingId,
+                                  versionState.history,
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.restore,
+                                  color: Colors.orange,
+                                ),
+                                tooltip: 'Rollback to this snapshot',
+                                onPressed: () =>
+                                    _confirmRollback(context, item, buildingId),
+                              ),
+                            ],
                           ),
                         ),
                       );
@@ -99,12 +278,27 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.primary,
         icon: const Icon(Icons.camera_alt, color: Colors.white),
-        label: const Text('Create Snapshot', style: TextStyle(color: Colors.white)),
+        label: const Text(
+          'Create Snapshot',
+          style: TextStyle(color: Colors.white),
+        ),
         onPressed: () {
           final author = ref.read(authProvider).user?.name ?? 'Creator';
-          ref.read(versioningProvider.notifier).createSnapshot(
-                mappingState.building?.id ?? 'bld-vit-cc-01',
-                {'nodes': mappingState.nodes.length, 'edges': mappingState.edges.length},
+          final nodes = spatialState.availableNodes.isNotEmpty
+              ? spatialState.availableNodes
+              : mappingState.nodes;
+          final edges = spatialState.availableEdges.isNotEmpty
+              ? spatialState.availableEdges
+              : mappingState.edges;
+
+          ref
+              .read(versioningProvider.notifier)
+              .createSnapshot(
+                buildingId,
+                {
+                  'nodes': nodes.map((n) => n.toJson()).toList(),
+                  'edges': edges.map((e) => e.toJson()).toList(),
+                },
                 'Manual snapshot from app',
                 author,
               );

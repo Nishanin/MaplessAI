@@ -21,6 +21,15 @@ abstract class ISensorService {
   Stream<double> get compassHeadingStream;
   Stream<SensorReading3D> get accelerometerStream;
   Stream<SensorReading3D> get gyroscopeStream;
+  Stream<SensorReading3D> get magnetometerStream;
+
+  // Real-time telemetry inspection for diagnostics
+  SensorReading3D get latestRawAccelerometer;
+  SensorReading3D get latestFilteredAccelerometer;
+  SensorReading3D get latestRawGyroscope;
+  SensorReading3D get latestRawMagnetometer;
+  SensorReading3D get gyroBias;
+  int? get initialHardwareStepOffset;
 
   // State inspection
   SensorState get state;
@@ -58,19 +67,31 @@ class SensorService implements ISensorService {
   final _stateController = StreamController<SensorState>.broadcast(sync: true);
   final _stepController = StreamController<int>.broadcast(sync: true);
   final _headingController = StreamController<double>.broadcast(sync: true);
-  final _accelController = StreamController<SensorReading3D>.broadcast(sync: true);
-  final _gyroController = StreamController<SensorReading3D>.broadcast(sync: true);
+  final _accelController = StreamController<SensorReading3D>.broadcast(
+    sync: true,
+  );
+  final _gyroController = StreamController<SensorReading3D>.broadcast(
+    sync: true,
+  );
+  final _magController = StreamController<SensorReading3D>.broadcast(
+    sync: true,
+  );
 
   // Mathematical filtering and dead reckoning tracking variables
+  SensorReading3D _rawAccel = const SensorReading3D(0, 0, 9.8);
+  SensorReading3D _rawGyro = const SensorReading3D(0, 0, 0);
   SensorReading3D _filteredAccel = const SensorReading3D(0, 0, 9.8);
   SensorReading3D _lastMag = const SensorReading3D(0, 25, 0);
+  SensorReading3D _gyroBias = const SensorReading3D(0, 0, 0);
   DateTime? _lastGyroTimestamp;
   int? _initialHardwareStepOffset;
+  int? _lastHardwareSteps;
+  double? _lastBatchHeading;
   DateTime _lastFallbackStepTime = DateTime.fromMillisecondsSinceEpoch(0);
   bool _fallbackPedometerArmed = true;
 
   SensorService({ISensorDataSource? dataSource})
-      : _dataSource = dataSource ?? RealSensorDataSource() {
+    : _dataSource = dataSource ?? RealSensorDataSource() {
     if (_dataSource is FakeSensorDataSource) {
       final fake = _dataSource as FakeSensorDataSource;
       _state = _state.copyWith(permissionStatus: fake.mockPermissionStatus);
@@ -91,6 +112,27 @@ class SensorService implements ISensorService {
 
   @override
   Stream<SensorReading3D> get gyroscopeStream => _gyroController.stream;
+
+  @override
+  Stream<SensorReading3D> get magnetometerStream => _magController.stream;
+
+  @override
+  SensorReading3D get latestRawAccelerometer => _rawAccel;
+
+  @override
+  SensorReading3D get latestFilteredAccelerometer => _filteredAccel;
+
+  @override
+  SensorReading3D get latestRawGyroscope => _rawGyro;
+
+  @override
+  SensorReading3D get latestRawMagnetometer => _lastMag;
+
+  @override
+  SensorReading3D get gyroBias => _gyroBias;
+
+  @override
+  int? get initialHardwareStepOffset => _initialHardwareStepOffset;
 
   @override
   SensorState get state => _state;
@@ -122,19 +164,20 @@ class SensorService implements ISensorService {
         status: availability.isNone
             ? SensorEngineStatus.degraded
             : (permission == SensorPermissionStatus.denied
-                ? SensorEngineStatus.error
-                : SensorEngineStatus.idle),
+                  ? SensorEngineStatus.error
+                  : SensorEngineStatus.idle),
         errorMessage: permission == SensorPermissionStatus.denied
             ? 'Physical activity sensor permission denied. Manual authoring is active.'
             : (availability.isNone
-                ? 'Motion sensors unavailable on this hardware. Manual authoring is active.'
-                : null),
+                  ? 'Motion sensors unavailable on this hardware. Manual authoring is active.'
+                  : null),
       );
       _emitState();
     } catch (e) {
       _state = _state.copyWith(
         status: SensorEngineStatus.degraded,
-        errorMessage: 'Failed to query sensor hardware: $e. Manual authoring is active.',
+        errorMessage:
+            'Failed to query sensor hardware: $e. Manual authoring is active.',
       );
       _emitState();
     }
@@ -148,7 +191,9 @@ class SensorService implements ISensorService {
     _state = _state.copyWith(
       permissionStatus: status,
       status: isGranted
-          ? (_state.isRunning ? SensorEngineStatus.running : SensorEngineStatus.idle)
+          ? (_state.isRunning
+                ? SensorEngineStatus.running
+                : SensorEngineStatus.idle)
           : SensorEngineStatus.degraded,
       errorMessage: isGranted
           ? null
@@ -172,24 +217,28 @@ class SensorService implements ISensorService {
   @override
   void start() {
     if (_state.isRunning) {
-      if (_stepSub != null || _state.permissionStatus == SensorPermissionStatus.denied) {
+      if (_stepSub != null ||
+          _state.permissionStatus == SensorPermissionStatus.denied) {
         return; // Already running with active subscription (or already handled permission denial for this run)
       }
     }
 
     _cancelSubscriptions();
 
-    final hasPermission = _state.permissionStatus == SensorPermissionStatus.granted;
+    final hasPermission =
+        _state.permissionStatus == SensorPermissionStatus.granted;
 
     _state = _state.copyWith(
       isRunning: true,
       isPaused: false,
-      status: hasPermission ? SensorEngineStatus.running : SensorEngineStatus.degraded,
+      status: hasPermission
+          ? SensorEngineStatus.running
+          : SensorEngineStatus.degraded,
       errorMessage: hasPermission
           ? null
           : (_state.permissionStatus == SensorPermissionStatus.denied
-              ? 'Physical activity recognition permission is required for automatic step counting. Manual coordinate authoring remains available.'
-              : null),
+                ? 'Physical activity recognition permission is required for automatic step counting. Manual coordinate authoring remains available.'
+                : null),
       clearError: hasPermission,
     );
     _emitState();
@@ -235,7 +284,9 @@ class SensorService implements ISensorService {
     final isGranted = permission == SensorPermissionStatus.granted;
     _state = _state.copyWith(
       permissionStatus: permission,
-      status: isGranted ? SensorEngineStatus.running : SensorEngineStatus.degraded,
+      status: isGranted
+          ? SensorEngineStatus.running
+          : SensorEngineStatus.degraded,
       errorMessage: isGranted
           ? null
           : 'Physical activity recognition permission is required for automatic step counting. Manual coordinate authoring remains available.',
@@ -257,10 +308,7 @@ class SensorService implements ISensorService {
   void pause() {
     if (!_state.isRunning || _state.isPaused) return;
 
-    _state = _state.copyWith(
-      isPaused: true,
-      status: SensorEngineStatus.paused,
-    );
+    _state = _state.copyWith(isPaused: true, status: SensorEngineStatus.paused);
     _emitState();
   }
 
@@ -285,7 +333,9 @@ class SensorService implements ISensorService {
     _state = _state.copyWith(
       isRunning: false,
       isPaused: false,
-      status: _state.hasError ? SensorEngineStatus.degraded : SensorEngineStatus.idle,
+      status: _state.hasError
+          ? SensorEngineStatus.degraded
+          : SensorEngineStatus.idle,
     );
     _emitState();
   }
@@ -294,6 +344,8 @@ class SensorService implements ISensorService {
   @override
   void reset() {
     _initialHardwareStepOffset = null;
+    _lastHardwareSteps = null;
+    _lastBatchHeading = null;
     _state = _state.copyWith(
       stepCount: 0,
       distance: 0.0,
@@ -305,12 +357,33 @@ class SensorService implements ISensorService {
   }
 
   /// Calibrates the engine by zeroing the current heading as forward baseline (0°)
+  /// and estimating stationary gyroscope zero-rate bias.
+  /// Rejects calibration if the device is currently in motion.
   @override
   void calibrate() {
+    final isStationary =
+        _rawGyro.magnitude <= SensorConfig.maxStationaryAngularVelocity &&
+        (_filteredAccel.magnitude - 9.81).abs() <=
+            SensorConfig.maxStationaryAccelerationDeviation;
+
+    if (!isStationary) {
+      _state = _state.copyWith(
+        calibrationMessage:
+            'Calibration rejected: device in motion. Hold device steady on a level surface.',
+      );
+      _emitState();
+      return;
+    }
+
+    _gyroBias = SensorReading3D(_rawGyro.x, _rawGyro.y, _rawGyro.z);
     final currentRawHeading = _state.heading;
     _state = _state.copyWith(
+      gyroBias: _gyroBias,
       headingOffset: currentRawHeading,
       calibrationState: SensorCalibrationState.calibrated,
+      calibrationMessage:
+          'Calibrated: Gyro bias (x=${_gyroBias.x.toStringAsFixed(3)}, y=${_gyroBias.y.toStringAsFixed(3)}, z=${_gyroBias.z.toStringAsFixed(3)} rad/s)',
+      clearCalibrationMessage: false,
     );
     _emitState();
   }
@@ -318,12 +391,12 @@ class SensorService implements ISensorService {
   /// Updates the assumed step length in meters
   @override
   void setStepLength(double length) {
-    final clamped = length.clamp(SensorConfig.minStepLength, SensorConfig.maxStepLength);
-    final newDistance = _state.stepCount * clamped;
-    _state = _state.copyWith(
-      stepLength: clamped,
-      distance: newDistance,
+    final clamped = length.clamp(
+      SensorConfig.minStepLength,
+      SensorConfig.maxStepLength,
     );
+    final newDistance = _state.stepCount * clamped;
+    _state = _state.copyWith(stepLength: clamped, distance: newDistance);
     _emitState();
   }
 
@@ -343,6 +416,7 @@ class SensorService implements ISensorService {
     if (!_headingController.isClosed) _headingController.close();
     if (!_accelController.isClosed) _accelController.close();
     if (!_gyroController.isClosed) _gyroController.close();
+    if (!_magController.isClosed) _magController.close();
   }
 
   // --- Internal Sensor Processing ---
@@ -378,7 +452,8 @@ class SensorService implements ISensorService {
         _handleStreamError(name, error);
       });
     } on PlatformException catch (e) {
-      if (e.message != null && e.message!.contains('No active stream to cancel')) {
+      if (e.message != null &&
+          e.message!.contains('No active stream to cancel')) {
         return;
       }
       _handleStreamError(name, e);
@@ -389,6 +464,7 @@ class SensorService implements ISensorService {
 
   void _handleAccelerometer(SensorReading3D event) {
     if (!event.isValid) return;
+    _rawAccel = event;
 
     // Filter noisy acceleration
     _filteredAccel = SensorMath.lowPassFilter(
@@ -401,20 +477,49 @@ class SensorService implements ISensorService {
     }
 
     // Fallback step detection if pedometer is unavailable
-    if (!_state.availability.hasPedometer && _state.isRunning && !_state.isPaused) {
+    if (!_state.availability.hasPedometer &&
+        _state.isRunning &&
+        !_state.isPaused) {
       _checkFallbackAccelerometerStep(event);
     }
   }
 
   void _handleGyroscope(SensorReading3D event) {
     if (!event.isValid) return;
+    _rawGyro = event;
+
+    // Apply stationary zero-bias correction
+    final correctedGyro = SensorReading3D(
+      event.x - _gyroBias.x,
+      event.y - _gyroBias.y,
+      event.z - _gyroBias.z,
+      event.timestamp,
+    );
+
+    // Stationary deadband detection:
+    // If phone is stationary (low acceleration deviation and low angular rate),
+    // clamp angular rate to zero to prevent uncommanded heading drift.
+    final isStationaryMotion =
+        correctedGyro.magnitude < SensorConfig.gyroStationaryDeadband &&
+        (_filteredAccel.magnitude - 9.81).abs() < 0.5;
 
     final now = event.timestamp ?? DateTime.now();
     if (_lastGyroTimestamp != null && _state.isRunning) {
       final dt = now.difference(_lastGyroTimestamp!).inMicroseconds / 1000000.0;
       if (dt > 0.0 && dt < 1.0) {
-        // Gyro Z is yaw rate (around vertical axis)
-        final yawRate = event.z.clamp(-SensorConfig.maxAngularVelocity, SensorConfig.maxAngularVelocity);
+        // Calculate gravity-aligned yaw rate (omega_v = omega . hat(g))
+        double yawRate = 0.0;
+        if (!isStationaryMotion) {
+          yawRate = SensorMath.calculateGravityAlignedYawRate(
+            gyro: correctedGyro,
+            accel: _filteredAccel,
+          );
+          yawRate = yawRate.clamp(
+            -SensorConfig.maxAngularVelocity,
+            SensorConfig.maxAngularVelocity,
+          );
+        }
+
         final magHeading = SensorMath.calculateAzimuth(
           mag: _lastMag,
           accel: _filteredAccel,
@@ -425,9 +530,15 @@ class SensorService implements ISensorService {
           gyroYawRateRadSec: yawRate,
           magneticHeading: magHeading,
           dtSeconds: dt,
+          magneticReliability: _state.magneticReliability,
         );
 
-        _updateHeading(fused);
+        _updateHeading(fused, isStationary: isStationaryMotion);
+      }
+    } else {
+      if (_state.isStationary != isStationaryMotion) {
+        _state = _state.copyWith(isStationary: isStationaryMotion);
+        _emitState();
       }
     }
     _lastGyroTimestamp = now;
@@ -441,25 +552,52 @@ class SensorService implements ISensorService {
     if (!event.isValid) return;
     _lastMag = event;
 
+    final reliability = SensorMath.evaluateMagneticReliability(mag: event);
+    if (_state.magneticReliability != reliability) {
+      _state = _state.copyWith(magneticReliability: reliability);
+      _emitState();
+    }
+
+    if (!_magController.isClosed) {
+      _magController.add(event);
+    }
+
     // If gyroscope is unavailable, update heading directly from tilt-compensated magnetometer
     if (!_state.availability.hasGyroscope || _lastGyroTimestamp == null) {
-      final azimuth = SensorMath.calculateAzimuth(
-        mag: event,
-        accel: _filteredAccel,
-      );
-      _updateHeading(azimuth);
+      if (reliability == MagneticReliability.reliable) {
+        final azimuth = SensorMath.calculateAzimuth(
+          mag: event,
+          accel: _filteredAccel,
+        );
+        _updateHeading(azimuth);
+      }
     }
   }
 
   void _handleHardwareStepCount(int hardwareSteps) {
     if (!_state.isRunning || _state.isPaused) return;
 
+    // Guard against duplicate event deliveries
+    if (_lastHardwareSteps != null && hardwareSteps == _lastHardwareSteps) {
+      return;
+    }
+
     if (_initialHardwareStepOffset == null) {
       _initialHardwareStepOffset = hardwareSteps;
+      _lastHardwareSteps = hardwareSteps;
+      _lastBatchHeading = _state.calibratedHeading;
       debugPrint('[MAPLESS][STEP] StepCount event: raw=$hardwareSteps');
       debugPrint('[MAPLESS][STEP] Baseline=$_initialHardwareStepOffset');
       debugPrint('[MAPLESS][STEP] Relative steps=0');
       return;
+    }
+
+    // Protection against hardware counter reboot / reset
+    if (hardwareSteps < _initialHardwareStepOffset!) {
+      debugPrint(
+        '[MAPLESS][STEP] Hardware step counter reset detected (old offset=$_initialHardwareStepOffset, new raw=$hardwareSteps)',
+      );
+      _initialHardwareStepOffset = hardwareSteps - _state.stepCount;
     }
 
     final relativeSteps = hardwareSteps - _initialHardwareStepOffset!;
@@ -469,9 +607,28 @@ class SensorService implements ISensorService {
 
     if (relativeSteps > _state.stepCount) {
       final stepIncrement = relativeSteps - _state.stepCount;
-      for (int i = 0; i < stepIncrement; i++) {
-        _onStepDetected();
+      final startHeading = _lastBatchHeading ?? _state.calibratedHeading;
+      final endHeading = _state.calibratedHeading;
+
+      if (stepIncrement == 1) {
+        _onStepDetected(headingDegrees: endHeading);
+      } else {
+        // Multi-step batch event from hardware pedometer FIFO buffer
+        // Interpolate heading across the batch to avoid misattributing turns
+        final headingDiff = SensorMath.shortestAngleDifference(
+          endHeading,
+          startHeading,
+        );
+        for (int i = 1; i <= stepIncrement; i++) {
+          final fraction = i / stepIncrement;
+          final stepHeading = SensorMath.normalizeHeading(
+            startHeading + headingDiff * fraction,
+          );
+          _onStepDetected(headingDegrees: stepHeading);
+        }
       }
+      _lastBatchHeading = endHeading;
+      _lastHardwareSteps = hardwareSteps;
     }
   }
 
@@ -496,8 +653,8 @@ class SensorService implements ISensorService {
   }
 
   /// Executes dead reckoning integration for each detected step
-  void _onStepDetected() {
-    final effectiveHeading = _state.calibratedHeading;
+  void _onStepDetected({double? headingDegrees}) {
+    final effectiveHeading = headingDegrees ?? _state.calibratedHeading;
     final displacement = SensorMath.calculateDisplacement(
       distance: _state.stepLength,
       headingDegrees: effectiveHeading,
@@ -522,9 +679,10 @@ class SensorService implements ISensorService {
     _emitState();
   }
 
-  void _updateHeading(double newHeading) {
+  void _updateHeading(double newHeading, {bool? isStationary}) {
     _state = _state.copyWith(
       heading: newHeading,
+      isStationary: isStationary ?? _state.isStationary,
       lastReadingTimestamp: DateTime.now(),
     );
 
@@ -537,7 +695,8 @@ class SensorService implements ISensorService {
   void _handleStreamError(String sensorName, Object error) {
     _state = _state.copyWith(
       status: SensorEngineStatus.degraded,
-      errorMessage: '$sensorName stream error: $error. Falling back to manual creator mode.',
+      errorMessage:
+          '$sensorName stream error: $error. Falling back to manual creator mode.',
     );
     _emitState();
   }

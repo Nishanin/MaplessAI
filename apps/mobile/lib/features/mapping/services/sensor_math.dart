@@ -69,9 +69,18 @@ abstract final class SensorMath {
     double alpha = SensorConfig.lowPassFilterFactor,
   }) {
     final sanitized = current.sanitized();
-    final clampedX = sanitized.x.clamp(-SensorConfig.maxLinearAcceleration, SensorConfig.maxLinearAcceleration);
-    final clampedY = sanitized.y.clamp(-SensorConfig.maxLinearAcceleration, SensorConfig.maxLinearAcceleration);
-    final clampedZ = sanitized.z.clamp(-SensorConfig.maxLinearAcceleration, SensorConfig.maxLinearAcceleration);
+    final clampedX = sanitized.x.clamp(
+      -SensorConfig.maxLinearAcceleration,
+      SensorConfig.maxLinearAcceleration,
+    );
+    final clampedY = sanitized.y.clamp(
+      -SensorConfig.maxLinearAcceleration,
+      SensorConfig.maxLinearAcceleration,
+    );
+    final clampedZ = sanitized.z.clamp(
+      -SensorConfig.maxLinearAcceleration,
+      SensorConfig.maxLinearAcceleration,
+    );
 
     final filteredX = previous.x + alpha * (clampedX - previous.x);
     final filteredY = previous.y + alpha * (clampedY - previous.y);
@@ -106,7 +115,10 @@ abstract final class SensorMath {
       final cosRoll = math.cos(roll);
       final sinRoll = math.sin(roll);
 
-      final bx = mag.x * cosPitch + mag.y * sinRoll * sinPitch + mag.z * cosRoll * sinPitch;
+      final bx =
+          mag.x * cosPitch +
+          mag.y * sinRoll * sinPitch +
+          mag.z * cosRoll * sinPitch;
       final by = mag.y * cosRoll - mag.z * sinRoll;
 
       if (bx != 0.0 || by != 0.0) {
@@ -120,28 +132,84 @@ abstract final class SensorMath {
     return normalizeHeading(rad * (180.0 / math.pi));
   }
 
+  /// Calculates the gravity-aligned vertical angular velocity component:
+  /// omega_v = vec(omega) . hat(g)
+  ///
+  /// Where hat(g) is the unit gravity vector from the low-pass filtered accelerometer.
+  /// Falls back to gyro.z if accelerometer is null, invalid, or near freefall (|a| < 1.0 m/s^2).
+  static double calculateGravityAlignedYawRate({
+    required SensorReading3D gyro,
+    SensorReading3D? accel,
+  }) {
+    if (!gyro.isValid) return 0.0;
+    if (accel == null || !accel.isValid || accel.magnitude < 1.0) {
+      return gyro.z;
+    }
+
+    final mag = accel.magnitude;
+    final gx = accel.x / mag;
+    final gy = accel.y / mag;
+    final gz = accel.z / mag;
+
+    // Dot product of angular velocity with gravity-aligned unit vector
+    final verticalYaw = (gyro.x * gx) + (gyro.y * gy) + (gyro.z * gz);
+    return verticalYaw;
+  }
+
+  /// Evaluates indoor magnetic field reliability to guard against ferromagnetic distortion
+  /// (e.g., steel beams, rebar, elevator shafts, power lines).
+  static MagneticReliability evaluateMagneticReliability({
+    required SensorReading3D mag,
+  }) {
+    if (!mag.isValid || (mag.x == 0.0 && mag.y == 0.0 && mag.z == 0.0)) {
+      return MagneticReliability.unavailable;
+    }
+
+    final magnitude = mag.magnitude;
+    if (magnitude < 5.0 || magnitude.isNaN || magnitude.isInfinite) {
+      return MagneticReliability.unreliable;
+    }
+
+    // Typical Earth field is 25-65 uT. Outside 20-70 uT indicates structural distortion.
+    if (magnitude < SensorConfig.minEarthMagneticField ||
+        magnitude > SensorConfig.maxEarthMagneticField) {
+      return MagneticReliability.interfered;
+    }
+
+    return MagneticReliability.reliable;
+  }
+
   /// Complementary heading fusion:
   /// Combines gyro yaw rate integration over dt with tilt-compensated magnetic heading.
   ///
   /// Handles 360° circular discontinuity wrapping seamlessly.
+  /// Decouples magnetic update when ferromagnetic interference or invalidity is detected.
   static double fuseHeading({
     required double previousHeading,
     required double gyroYawRateRadSec,
     required double magneticHeading,
     required double dtSeconds,
     double alpha = SensorConfig.headingComplementaryAlpha,
+    MagneticReliability magneticReliability = MagneticReliability.reliable,
   }) {
     if (gyroYawRateRadSec.isNaN || gyroYawRateRadSec.isInfinite) {
-      return normalizeHeading(magneticHeading);
-    }
-    if (magneticHeading.isNaN || magneticHeading.isInfinite) {
-      final delta = gyroYawRateRadSec * dtSeconds * (180.0 / math.pi);
-      return normalizeHeading(previousHeading + delta);
+      if (magneticReliability == MagneticReliability.reliable) {
+        return normalizeHeading(magneticHeading);
+      }
+      return normalizeHeading(previousHeading);
     }
 
     // Step 1: Gyro integration
     final gyroDeltaDeg = gyroYawRateRadSec * dtSeconds * (180.0 / math.pi);
     final gyroHeading = normalizeHeading(previousHeading + gyroDeltaDeg);
+
+    // If magnetometer is experiencing indoor ferromagnetic interference,
+    // completely reject magnetic update (100% gyro propagation) to avoid sudden heading jumps.
+    if (magneticHeading.isNaN ||
+        magneticHeading.isInfinite ||
+        magneticReliability != MagneticReliability.reliable) {
+      return gyroHeading;
+    }
 
     // Step 2: Calculate shortest angular difference between magnetic and gyro headings (-180° to +180°)
     final diff = ((magneticHeading - gyroHeading + 540.0) % 360.0) - 180.0;

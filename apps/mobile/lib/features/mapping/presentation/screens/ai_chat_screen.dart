@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/routing/app_router.dart';
+import '../../../../core/state/spatial_state.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../ai/domain/semantic_knowledge_graph.dart';
 import '../../../ai/state/ai_controller.dart';
+import '../../../navigation/domain/spatial_graph.dart';
+import '../../../navigation/state/navigation_controller.dart';
 import '../../state/mapping_controller.dart';
 
 /// Conversational SLM Navigation Screen
@@ -33,14 +37,70 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
     _textController.clear();
     final mappingState = ref.read(mappingProvider);
+    final spatialState = ref.read(spatialStateProvider);
     final kg = _buildKnowledgeGraph();
 
-    ref.read(aiProvider.notifier).submitQuery(
-          text,
-          mappingState.building?.id ?? 'vit-ce',
-          kg,
-          currentNodeId: mappingState.visitorCurrentNodeId,
-        );
+    final buildingId =
+        spatialState.selectedBuilding?.id ??
+        mappingState.building?.id ??
+        'vit-ce';
+
+    final currentNodeId =
+        spatialState.selectedCurrentLocation?.id ??
+        mappingState.visitorCurrentNodeId;
+
+    ref
+        .read(aiProvider.notifier)
+        .submitQuery(text, buildingId, kg, currentNodeId: currentNodeId);
+  }
+
+  void _handleNavigateToDestination(String targetNodeId) {
+    final spatialState = ref.read(spatialStateProvider);
+    final mappingState = ref.read(mappingProvider);
+    final buildingId =
+        spatialState.selectedBuilding?.id ??
+        mappingState.building?.id ??
+        'vit-ce';
+
+    final allNodes = spatialState.availableNodes.isNotEmpty
+        ? spatialState.availableNodes
+        : mappingState.nodes;
+
+    final allEdges = spatialState.availableEdges.isNotEmpty
+        ? spatialState.availableEdges
+        : mappingState.edges;
+
+    final targetNode = allNodes.where((n) => n.id == targetNodeId).firstOrNull;
+    if (targetNode == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            "Destination node '$targetNodeId' is not present in the active map.",
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    final navNotifier = ref.read(navigationProvider.notifier);
+    final spatialNotifier = ref.read(spatialStateProvider.notifier);
+
+    // Pass validated destination identifier to navigation controller
+    navNotifier.setDestinationNode(targetNodeId);
+    spatialNotifier.setDestination(targetNode);
+
+    final startNodeId =
+        spatialState.selectedCurrentLocation?.id ??
+        mappingState.visitorCurrentNodeId;
+
+    if (startNodeId != null) {
+      navNotifier.setStartNode(startNodeId);
+      final graph = SpatialGraph.fromNodesAndEdges(allNodes, allEdges);
+      navNotifier.calculateRoute(graph, buildingId);
+    }
+
+    Navigator.of(context).pushNamed(AppRouter.navigation);
   }
 
   @override
@@ -52,6 +112,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   @override
   Widget build(BuildContext context) {
     final aiState = ref.watch(aiProvider);
+    final spatialState = ref.watch(spatialStateProvider);
+    final mappingState = ref.watch(mappingProvider);
+
+    final allNodes = spatialState.availableNodes.isNotEmpty
+        ? spatialState.availableNodes
+        : mappingState.nodes;
 
     return AppScaffold(
       title: 'MapLess AI Assistant',
@@ -75,6 +141,31 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             ),
           ),
 
+          if (aiState.errorMessage != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              color: AppColors.error.withValues(alpha: 0.1),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.error_outline,
+                    size: 16,
+                    color: AppColors.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'AI service error: ${aiState.errorMessage}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.error,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
           // Chat Messages List
           Expanded(
             child: aiState.messages.isEmpty
@@ -87,7 +178,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         '• "Show me the emergency exit"\n'
                         '• "Take me to the library"',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.textMuted, height: 1.5),
+                        style: TextStyle(
+                          color: AppColors.textMuted,
+                          height: 1.5,
+                        ),
                       ),
                     ),
                   )
@@ -96,7 +190,17 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                     itemCount: aiState.messages.length,
                     itemBuilder: (context, index) {
                       final msg = aiState.messages[index];
-                      return _ChatBubble(message: msg);
+                      final targetId = msg.response?.targetNodeId;
+                      final matchingNode = targetId != null
+                          ? allNodes.where((n) => n.id == targetId).firstOrNull
+                          : null;
+
+                      return _ChatBubble(
+                        message: msg,
+                        isNodeValid: matchingNode != null,
+                        nodeLabel: matchingNode?.name,
+                        onNavigate: _handleNavigateToDestination,
+                      );
                     },
                   ),
           ),
@@ -142,11 +246,22 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
 class _ChatBubble extends StatelessWidget {
   final ChatMessage message;
+  final ValueChanged<String>? onNavigate;
+  final bool isNodeValid;
+  final String? nodeLabel;
 
-  const _ChatBubble({required this.message});
+  const _ChatBubble({
+    required this.message,
+    this.onNavigate,
+    this.isNodeValid = false,
+    this.nodeLabel,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final response = message.response;
+    final targetNodeId = response?.targetNodeId;
+
     return Align(
       alignment: message.isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -156,7 +271,9 @@ class _ChatBubble extends StatelessWidget {
           color: message.isUser ? AppColors.primary : Colors.grey.shade200,
           borderRadius: BorderRadius.circular(16),
         ),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.8,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -167,19 +284,69 @@ class _ChatBubble extends StatelessWidget {
                 fontSize: 14,
               ),
             ),
-            if (message.response != null) ...[
+            if (response != null) ...[
               const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.black12,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  'Intent: ${message.response!.intent} (${(message.response!.confidence * 100).round()}%)',
-                  style: const TextStyle(fontSize: 10, color: Colors.black54),
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black12,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      'Intent: ${response.intent} (${(response.confidence * 100).round()}%)',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: Colors.black54,
+                      ),
+                    ),
+                  ),
+                ],
               ),
+              if (targetNodeId != null) ...[
+                const SizedBox(height: 8),
+                if (isNodeValid)
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    icon: const Icon(Icons.directions, size: 16),
+                    label: Text('Navigate to ${nodeLabel ?? targetNodeId}'),
+                    onPressed: () => onNavigate?.call(targetNodeId),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.error.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      'Target node "$targetNodeId" not on active floor.',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.error,
+                      ),
+                    ),
+                  ),
+              ],
             ],
           ],
         ),
