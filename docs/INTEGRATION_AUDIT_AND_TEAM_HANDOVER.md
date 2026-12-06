@@ -1,20 +1,25 @@
 # MapLess AI — Complete Team Integration Audit & Remaining Work Handover
 
 **Project:** MapLess AI — Crowdsourced AI Platform for Indoor Mapping and Navigation Without Blueprints  
-**Audited Branch:** `feature/nishant-mapping-ui`  
-**Audit Date:** 2026-12-06  
-**Status:** Audit-Only Baseline (No source code modified during audit)
+**Audited & Integrated Branch:** `main` (merged from `feature/nishant-mapping-ui` and `origin/main` PR #5)  
+**Finalization Date:** 2026-12-06  
+**Status:** Merged to `main` (Backend: 265/265 Jest tests passing; Mobile: 515/515 Flutter tests passing, `flutter analyze` 0 issues)
 
 ---
 
 ## Git & Repository State Baseline
 
-- **Current Branch:** `feature/nishant-mapping-ui`
-- **Local Branches:** `feature/nishant-mapping-ui` (active), `feature/piyush-versioning`, `feature/pratik-spatial-engine`, `feature/surabhi-semantic-ai`, `main`
-- **Merge History:** All four team feature branches were merged into `main` via PRs #1–#4 (`5a13c0b` Pratik, `740457b` Piyush, `ea6e427` Surabhi, `fb2470d` Nishant) and merged into `feature/nishant-mapping-ui` (`ffcf77b`), followed by Phase 6 sensor/UI commits (`f570d6a`, `86beb48`, `bf62549`).
-- **Pre-existing Uncommitted Working Tree Changes (preserved):**
-  - Modified: `apps/mobile/ios/Runner/Info.plist`, `apps/mobile/lib/core/models/ai_response_model.dart`, `apps/mobile/lib/core/routing/app_router.dart`, `apps/mobile/lib/core/state/spatial_state.dart`, `apps/mobile/lib/features/ai/state/ai_controller.dart`, `apps/mobile/lib/features/mapping/presentation/screens/{ai_chat_screen,creator_mapping_screen,creator_publish_screen,settings_screen,version_history_screen}.dart`, `apps/mobile/lib/features/mapping/services/{sensor_config,sensor_math,sensor_models,sensor_provider,sensor_service}.dart`, `apps/mobile/lib/features/mapping/state/{creator_controller,mapping_controller}.dart`, `apps/mobile/lib/features/versioning/services/versioning_service.dart`, `apps/mobile/lib/features/versioning/state/versioning_controller.dart`, `apps/mobile/test/core/sensor_engine_test.dart`, `apps/mobile/windows/flutter/{generated_plugin_registrant.cc,generated_plugins.cmake}`, `backend/package-lock.json`.
-  - Untracked: `apps/mobile/lib/features/ai/services/http_slm_query_service.dart`, `apps/mobile/lib/features/diagnostics/`, `apps/mobile/lib/features/mapping/services/api_creator_mapping_repository.dart`, `apps/mobile/lib/features/versioning/domain/version_diff_model.dart`, `apps/mobile/lib/features/versioning/presentation/`, `apps/mobile/test/features/{ai,diagnostics,mapping}/`, `apps/mobile/test/features/versioning/version_rollback_and_diff_test.dart`.
+- **Active Branch for Continuation:** `main` (`6be2fd3` — `Merge branch 'feature/nishant-mapping-ui'`)
+- **Feature Branch State:** `feature/nishant-mapping-ui` (`24bb717` — synced with `origin/main` and pushed; `2096f2d` finalized sensor diagnostics and mapping integration)
+- **Integrated `main` Commits (Pratik PR #5 `ef9dca6`):**
+  - `747ff42` `feat(navigation): add accessibility-aware routing` (`TraversalPolicy`)
+  - `775bfa9` `feat(navigation): add emergency exit routing`
+  - `1b00e7c` `feat(navigation): add alternative route generation` (`YenAlgorithmEngine`, `AlternativeRoutesResult`)
+  - `e35ec93` `feat(navigation): add graph quality diagnostics` (`GraphDiagnostic`)
+  - `8760da2` `test(navigation): add engine integration coverage`
+  - `956c943` `test(navigation): add performance and scalability benchmarks`
+  - `86a9f2b` `docs(navigation): add integration handoff` (`docs/NAVIGATION_ENGINE_HANDOFF.md`)
+- **Note on Engine vs. UI Status:** Following the merge of PR #5 (`ef9dca6`), Pratik's navigation **engine** now includes accessibility-aware routing, emergency exit routing, alternative routes, and graph diagnostics (raising Flutter test coverage from 394 to **515 passing tests**). However, the **UI/controller wiring** (`NavigationController`, `SpatialController`, `NavigationScreen`) still needs to expose these preferences and multi-floor graphs.
 
 ---
 
@@ -356,3 +361,24 @@ All four team members' codebases are present on `feature/nishant-mapping-ui` and
 > - **Surabhi:** Query test against a newly created DB building (not `vit_floor_1.json`) + `"Find the nearest washroom"` resolving to the closest node.
 > - **Pratik:** Route test demonstrating multi-floor traversal + `accessible: true` avoiding stairs.
 > - **Nishant:** Exported Android diagnostics ground-truth CSV + live E2E screen recording from login -> mapping -> AI -> multi-floor navigation -> rollback.
+
+---
+
+## Part 12 — Pratik Continuation Handover (Continue from `main`)
+
+Pratik should branch off the updated `main` (`git checkout main && git pull origin main`).
+
+### Completed Work Already on `main`
+- **Nishant:** Sensor engine hardening (gravity-aligned yaw, stationary zero-bias calibration + deadband, magnetic interference rejection, pedometer batch interpolation & reset protection), `SensorDiagnosticsScreen` + CSV export, `HttpSlmQueryService`, `ApiCreatorMappingRepository` (publish), `VersionDiffDialog`, and rollback state refresh for `SpatialState`/`MappingState`.
+- **Pratik (PR #5):** Accessibility-aware routing (`TraversalPolicy`), emergency exit routing, alternative route generation (`YenAlgorithmEngine`), graph quality diagnostics (`GraphDiagnostic`), integration/benchmark tests, and `docs/NAVIGATION_ENGINE_HANDOFF.md` (515/515 Flutter tests passing, `flutter analyze` 0 issues).
+- **Surabhi:** Deterministic rule-based AI pipeline + `LocalSlmProvider` (Ollama) + contract validation + `SemanticGraphService` (265/265 backend Jest tests passing).
+- **Piyush:** In-memory versioning snapshots, diffing, and rollback APIs + SQL schema migrations (`001`, `002`).
+
+### Remaining Work (Not Yet Complete)
+1. **Multi-Floor Routing Integration:** `SpatialController` currently loads single-floor graphs without inter-floor elevator/stair edges, and `NavigationScreen` / `IndoorCanvas` do not render `FloorTransitionModel` steps or `noRoute` error banners.
+2. **Accessibility & Avoid-Stairs Preference Integration:** Wire `NavigationPreferencesModel` (`accessible`, `avoidStairs`, `emergencyMode`) from `NavigationScreen` and `NavigationController.calculateRoute` into `PathfindingService.computeRoute` so PR #5's `TraversalPolicy` is reachable from the UI.
+3. **PostgreSQL Persistence & Database Integration (Piyush):** Install `pg`, implement `backend/src/config/database.js`, fix `versioning.repository.js` mutex/SQL bugs, and replace `MappingController` stubs with live DB CRUD.
+4. **Authentication & RBAC Gaps (Shared):** Implement backend `/api/v1/auth/*`, `users` table, JWT/bcrypt middleware, and Flutter `ApiClient` `Authorization` headers; remove self-service `switchRole` escalation.
+5. **AI Graph Integration (Surabhi + Nishant):** Connect `SemanticGraphService` to live PostgreSQL/mapping data by `buildingId`, add distance ranking for `FIND_NEAREST`, and switch `HttpSlmQueryService` default URL from `localhost` to `ApiConstants.defaultBaseUrl` for Android Emulator.
+6. **Versioning Persistence & Rollback State Refresh:** Persist snapshots/rollbacks in PostgreSQL and clear/refresh `NavigationController` inside `VersioningController._refreshActiveMapState`.
+7. **End-to-End & Physical PDR Validation:** Re-verify all 5 cross-module E2E scenarios against live PostgreSQL and execute the 7 physical Android PDR walkthrough scenarios + iOS checklist.
