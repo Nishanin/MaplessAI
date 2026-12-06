@@ -3,10 +3,7 @@ class AiEntityModel {
   final String type;
   final String value;
 
-  const AiEntityModel({
-    required this.type,
-    required this.value,
-  });
+  const AiEntityModel({required this.type, required this.value});
 
   factory AiEntityModel.fromJson(Map<String, dynamic> json) {
     return AiEntityModel(
@@ -16,10 +13,7 @@ class AiEntityModel {
   }
 
   Map<String, dynamic> toJson() {
-    return {
-      'type': type,
-      'value': value,
-    };
+    return {'type': type, 'value': value};
   }
 }
 
@@ -31,6 +25,7 @@ class AiResponseModel {
   final String? targetNodeId;
   final double confidence;
   final String? responseMessage;
+  final Map<String, dynamic>? navigationRequest;
 
   const AiResponseModel({
     required this.intent,
@@ -39,18 +34,29 @@ class AiResponseModel {
     this.targetNodeId,
     required this.confidence,
     this.responseMessage,
+    this.navigationRequest,
   });
 
   factory AiResponseModel.fromJson(Map<String, dynamic> json) {
     return AiResponseModel(
       intent: json['intent'] as String,
-      entities: (json['entities'] as List<dynamic>)
-          .map((e) => AiEntityModel.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      constraints: (json['constraints'] as Map<String, dynamic>?) ?? const {},
+      entities:
+          (json['entities'] as List<dynamic>?)
+              ?.map(
+                (e) =>
+                    AiEntityModel.fromJson(Map<String, dynamic>.from(e as Map)),
+              )
+              .toList() ??
+          const [],
+      constraints: json['constraints'] != null
+          ? Map<String, dynamic>.from(json['constraints'] as Map)
+          : const {},
       targetNodeId: json['targetNodeId'] as String?,
       confidence: (json['confidence'] as num).toDouble(),
       responseMessage: json['responseMessage'] as String?,
+      navigationRequest: json['navigationRequest'] != null
+          ? Map<String, dynamic>.from(json['navigationRequest'] as Map)
+          : null,
     );
   }
 
@@ -62,6 +68,7 @@ class AiResponseModel {
       if (targetNodeId != null) 'targetNodeId': targetNodeId,
       'confidence': confidence,
       if (responseMessage != null) 'responseMessage': responseMessage,
+      if (navigationRequest != null) 'navigationRequest': navigationRequest,
     };
   }
 }

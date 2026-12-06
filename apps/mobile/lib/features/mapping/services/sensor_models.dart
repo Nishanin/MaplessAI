@@ -21,9 +21,12 @@ class SensorReading3D {
 
   /// True if all components are non-NaN and finite
   bool get isValid =>
-      !x.isNaN && !x.isInfinite &&
-      !y.isNaN && !y.isInfinite &&
-      !z.isNaN && !z.isInfinite;
+      !x.isNaN &&
+      !x.isInfinite &&
+      !y.isNaN &&
+      !y.isInfinite &&
+      !z.isNaN &&
+      !z.isInfinite;
 
   /// Returns a sanitized reading where NaN/Infinity is replaced by 0.0
   SensorReading3D sanitized() {
@@ -36,16 +39,12 @@ class SensorReading3D {
   }
 
   @override
-  String toString() => 'SensorReading3D(x: ${x.toStringAsFixed(2)}, y: ${y.toStringAsFixed(2)}, z: ${z.toStringAsFixed(2)})';
+  String toString() =>
+      'SensorReading3D(x: ${x.toStringAsFixed(2)}, y: ${y.toStringAsFixed(2)}, z: ${z.toStringAsFixed(2)})';
 }
 
 /// Explicit Sensor Permission State
-enum SensorPermissionStatus {
-  unknown,
-  granted,
-  denied,
-  unavailable,
-}
+enum SensorPermissionStatus { unknown, granted, denied, unavailable }
 
 /// Hardware Sensor Availability Matrix
 class SensorAvailability {
@@ -62,10 +61,10 @@ class SensorAvailability {
   });
 
   const SensorAvailability.none()
-      : hasAccelerometer = false,
-        hasGyroscope = false,
-        hasMagnetometer = false,
-        hasPedometer = false;
+    : hasAccelerometer = false,
+      hasGyroscope = false,
+      hasMagnetometer = false,
+      hasPedometer = false;
 
   /// True if all 4 sensor streams are supported
   bool get isFull =>
@@ -85,21 +84,25 @@ class SensorAvailability {
 }
 
 /// State of the sensor processing engine
-enum SensorEngineStatus {
-  idle,
-  calibrating,
-  running,
-  paused,
-  degraded,
-  error,
+enum SensorEngineStatus { idle, calibrating, running, paused, degraded, error }
+
+/// Magnetic field reliability classification for indoor environments
+enum MagneticReliability {
+  /// Field magnitude is within normal Earth range (20-70 uT) and stable
+  reliable,
+
+  /// Field magnitude anomalies detected (ferromagnetic interference from rebar, lifts, etc.)
+  interfered,
+
+  /// Field readings are noisy, near-zero, or out of range
+  unreliable,
+
+  /// Magnetometer hardware is not available or inactive
+  unavailable,
 }
 
 /// Status of sensor calibration
-enum SensorCalibrationState {
-  uncalibrated,
-  calibrating,
-  calibrated,
-}
+enum SensorCalibrationState { uncalibrated, calibrating, calibrated }
 
 /// Immutable Global Sensor State exposed through Riverpod
 class SensorState {
@@ -119,6 +122,10 @@ class SensorState {
   final double stepLength;
   final DateTime? lastReadingTimestamp;
   final String? errorMessage;
+  final SensorReading3D gyroBias;
+  final MagneticReliability magneticReliability;
+  final bool isStationary;
+  final String? calibrationMessage;
 
   const SensorState({
     this.isAvailable = true,
@@ -137,6 +144,10 @@ class SensorState {
     this.stepLength = SensorConfig.defaultStepLength,
     this.lastReadingTimestamp,
     this.errorMessage,
+    this.gyroBias = const SensorReading3D(0, 0, 0),
+    this.magneticReliability = MagneticReliability.reliable,
+    this.isStationary = false,
+    this.calibrationMessage,
   });
 
   bool get hasError => errorMessage != null;
@@ -165,6 +176,11 @@ class SensorState {
     DateTime? lastReadingTimestamp,
     String? errorMessage,
     bool clearError = false,
+    SensorReading3D? gyroBias,
+    MagneticReliability? magneticReliability,
+    bool? isStationary,
+    String? calibrationMessage,
+    bool clearCalibrationMessage = false,
   }) {
     return SensorState(
       isAvailable: isAvailable ?? this.isAvailable,
@@ -183,6 +199,12 @@ class SensorState {
       stepLength: stepLength ?? this.stepLength,
       lastReadingTimestamp: lastReadingTimestamp ?? this.lastReadingTimestamp,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      gyroBias: gyroBias ?? this.gyroBias,
+      magneticReliability: magneticReliability ?? this.magneticReliability,
+      isStationary: isStationary ?? this.isStationary,
+      calibrationMessage: clearCalibrationMessage
+          ? null
+          : (calibrationMessage ?? this.calibrationMessage),
     );
   }
 }

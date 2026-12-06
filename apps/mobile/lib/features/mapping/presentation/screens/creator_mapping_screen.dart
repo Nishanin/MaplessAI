@@ -35,23 +35,33 @@ class CreatorMappingScreen extends ConsumerWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.lock_outline, size: 56, color: AppColors.textMuted),
+                const Icon(
+                  Icons.lock_outline,
+                  size: 56,
+                  color: AppColors.textMuted,
+                ),
                 const SizedBox(height: AppSpacing.md),
                 Text(
                   'Creator Access Only',
-                  style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.bold),
+                  style: AppTypography.titleLarge.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   'This workspace is reserved for authorized map creators and facility staff. Visitors can explore published maps and navigate routes.',
-                  style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                  style: AppTypography.bodySmall.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 AppButton(
                   label: 'Return to Visitor Navigation',
                   icon: Icons.explore,
-                  onPressed: () => Navigator.of(context).pushReplacementNamed(AppRouter.home),
+                  onPressed: () => Navigator.of(
+                    context,
+                  ).pushReplacementNamed(AppRouter.home),
                 ),
               ],
             ),
@@ -70,10 +80,14 @@ class CreatorMappingScreen extends ConsumerWidget {
     final liveSensor = ref.watch(sensorStateProvider);
     final liveSensorNotifier = ref.read(sensorStateProvider.notifier);
 
-    final activeBuilding = spatialState.selectedBuilding ??
-        (spatialState.availableBuildings.isNotEmpty ? spatialState.availableBuildings.first : null);
+    final activeBuilding =
+        spatialState.selectedBuilding ??
+        (spatialState.availableBuildings.isNotEmpty
+            ? spatialState.availableBuildings.first
+            : null);
     final availableFloors = spatialState.availableFloors;
-    final activeFloor = spatialState.selectedFloor ??
+    final activeFloor =
+        spatialState.selectedFloor ??
         (availableFloors.isNotEmpty ? availableFloors.first : null);
 
     return AppScaffold(
@@ -106,7 +120,11 @@ class CreatorMappingScreen extends ConsumerWidget {
                             color: AppColors.primary.withValues(alpha: 0.1),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.architecture, color: AppColors.primary, size: 28),
+                          child: const Icon(
+                            Icons.architecture,
+                            color: AppColors.primary,
+                            size: 28,
+                          ),
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
@@ -115,12 +133,16 @@ class CreatorMappingScreen extends ConsumerWidget {
                             children: [
                               Text(
                                 'Indoor Map Creator Hub',
-                                style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.bold),
+                                style: AppTypography.titleMedium.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 'Author, plot, connect, and validate indoor topological maps.',
-                                style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                                style: AppTypography.bodySmall.copyWith(
+                                  color: AppColors.textSecondary,
+                                ),
                               ),
                             ],
                           ),
@@ -141,13 +163,19 @@ class CreatorMappingScreen extends ConsumerWidget {
                             children: [
                               const Text(
                                 'Active Target:',
-                                style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.textSecondary,
+                                ),
                               ),
                               Text(
                                 activeBuilding != null
                                     ? '${activeBuilding.name} • ${activeFloor?.name ?? "No floor selected"}'
                                     : 'No building selected',
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                ),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ],
@@ -157,9 +185,14 @@ class CreatorMappingScreen extends ConsumerWidget {
                           children: [
                             TextButton.icon(
                               icon: const Icon(Icons.add_business, size: 16),
-                              label: const Text('Building', style: TextStyle(fontSize: 12)),
+                              label: const Text(
+                                'Building',
+                                style: TextStyle(fontSize: 12),
+                              ),
                               onPressed: () async {
-                                final created = await CreateBuildingDialog.show(context);
+                                final created = await CreateBuildingDialog.show(
+                                  context,
+                                );
                                 if (created != null) {
                                   creatorNotifier.createBuilding(
                                     name: created.name,
@@ -175,7 +208,10 @@ class CreatorMappingScreen extends ConsumerWidget {
                             if (activeBuilding != null)
                               TextButton.icon(
                                 icon: const Icon(Icons.layers, size: 16),
-                                label: const Text('Floor', style: TextStyle(fontSize: 12)),
+                                label: const Text(
+                                  'Floor',
+                                  style: TextStyle(fontSize: 12),
+                                ),
                                 onPressed: () async {
                                   final created = await CreateFloorDialog.show(
                                     context,
@@ -207,7 +243,8 @@ class CreatorMappingScreen extends ConsumerWidget {
                       onPressed: () {
                         if (creatorState.hasActiveDraft) {
                           Navigator.pushNamed(context, AppRouter.creatorEditor);
-                        } else if (activeBuilding != null && activeFloor != null) {
+                        } else if (activeBuilding != null &&
+                            activeFloor != null) {
                           creatorNotifier.startNewSession(
                             building: activeBuilding,
                             floor: activeFloor,
@@ -216,7 +253,9 @@ class CreatorMappingScreen extends ConsumerWidget {
                         } else {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Please select or create a building and floor first.'),
+                              content: Text(
+                                'Please select or create a building and floor first.',
+                              ),
                               backgroundColor: AppColors.warning,
                             ),
                           );
@@ -269,11 +308,14 @@ class CreatorMappingScreen extends ConsumerWidget {
                 children: [
                   Text(
                     'Saved Draft Maps (${creatorState.savedDrafts.length})',
-                    style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.bold),
+                    style: AppTypography.titleSmall.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   if (creatorState.hasActiveDraft)
                     TextButton(
-                      onPressed: () => Navigator.pushNamed(context, AppRouter.creatorEditor),
+                      onPressed: () =>
+                          Navigator.pushNamed(context, AppRouter.creatorEditor),
                       child: const Text('Open Current Draft'),
                     ),
                 ],
@@ -284,48 +326,68 @@ class CreatorMappingScreen extends ConsumerWidget {
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerHighest.withValues(alpha: 0.3),
+                    color: AppColors.surfaceContainerHighest.withValues(
+                      alpha: 0.3,
+                    ),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: AppColors.border),
                   ),
                   child: const Center(
                     child: Text(
                       'No saved draft sessions. Tap "Start New Mapping Session" above to begin.',
-                      style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                 )
               else
                 ...creatorState.savedDrafts.map((draft) {
-                  final isCurrentActive = creatorState.activeDraft?.id == draft.id;
+                  final isCurrentActive =
+                      creatorState.activeDraft?.id == draft.id;
                   return Card(
                     margin: const EdgeInsets.only(bottom: 8),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),
                       side: BorderSide(
-                        color: isCurrentActive ? AppColors.primary : AppColors.border,
+                        color: isCurrentActive
+                            ? AppColors.primary
+                            : AppColors.border,
                         width: isCurrentActive ? 1.5 : 1.0,
                       ),
                     ),
                     child: ListTile(
                       leading: Icon(
-                        isCurrentActive ? Icons.edit_location : Icons.map_outlined,
-                        color: isCurrentActive ? AppColors.primary : AppColors.textSecondary,
+                        isCurrentActive
+                            ? Icons.edit_location
+                            : Icons.map_outlined,
+                        color: isCurrentActive
+                            ? AppColors.primary
+                            : AppColors.textSecondary,
                       ),
                       title: Text(
                         '${draft.building.name} • ${draft.floor.name}',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
                       ),
                       subtitle: Text(
                         '${draft.nodes.length} nodes • ${draft.edges.length} edges • ${draft.metadata.length} tags',
-                        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           AppStatusChip(
                             label: draft.lifecycleState.name.toUpperCase(),
-                            status: draft.lifecycleState == MapLifecycleState.validated
+                            status:
+                                draft.lifecycleState ==
+                                    MapLifecycleState.validated
                                 ? AppStatusType.active
                                 : AppStatusType.info,
                             isCompact: true,
@@ -336,13 +398,21 @@ class CreatorMappingScreen extends ConsumerWidget {
                             tooltip: 'Resume Draft',
                             onPressed: () {
                               creatorNotifier.resumeDraft(draft);
-                              Navigator.pushNamed(context, AppRouter.creatorEditor);
+                              Navigator.pushNamed(
+                                context,
+                                AppRouter.creatorEditor,
+                              );
                             },
                           ),
                           IconButton(
-                            icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              size: 18,
+                              color: AppColors.error,
+                            ),
                             tooltip: 'Delete Draft',
-                            onPressed: () => creatorNotifier.deleteDraftById(draft.id),
+                            onPressed: () =>
+                                creatorNotifier.deleteDraftById(draft.id),
                           ),
                         ],
                       ),
@@ -355,7 +425,9 @@ class CreatorMappingScreen extends ConsumerWidget {
               // Section: Published Maps
               Text(
                 'Published Campus Maps (${creatorState.publishedMaps.length})',
-                style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.bold),
+                style: AppTypography.titleSmall.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: AppSpacing.xs),
 
@@ -363,14 +435,19 @@ class CreatorMappingScreen extends ConsumerWidget {
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerHighest.withValues(alpha: 0.3),
+                    color: AppColors.surfaceContainerHighest.withValues(
+                      alpha: 0.3,
+                    ),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: AppColors.border),
                   ),
                   child: const Center(
                     child: Text(
                       'No maps published yet. Validate and publish a draft to make it live.',
-                      style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                 )
@@ -379,14 +456,23 @@ class CreatorMappingScreen extends ConsumerWidget {
                   return Card(
                     margin: const EdgeInsets.only(bottom: 8),
                     child: ListTile(
-                      leading: const Icon(Icons.verified, color: AppColors.success),
+                      leading: const Icon(
+                        Icons.verified,
+                        color: AppColors.success,
+                      ),
                       title: Text(
                         '${pub.building.name} • ${pub.floor.name}',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
                       ),
                       subtitle: Text(
                         'Published Map ID: ${pub.id} • ${pub.nodes.length} nodes • ${pub.edges.length} edges',
-                        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                       trailing: const AppStatusChip(
                         label: 'PUBLISHED',
@@ -413,14 +499,39 @@ class CreatorMappingScreen extends ConsumerWidget {
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.sensors, color: AppColors.textSecondary, size: 20),
+                          const Icon(
+                            Icons.sensors,
+                            color: AppColors.textSecondary,
+                            size: 20,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'Sensor Tracking',
-                              style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.bold),
+                              style: AppTypography.titleSmall.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 4,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(Icons.biotech, size: 14),
+                            label: const Text(
+                              'Diagnostics',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                            onPressed: () => Navigator.pushNamed(
+                              context,
+                              AppRouter.sensorDiagnostics,
                             ),
                           ),
                         ],
@@ -431,7 +542,8 @@ class CreatorMappingScreen extends ConsumerWidget {
                           Expanded(
                             child: _SensorMiniTile(
                               title: 'Step Counter',
-                              value: '${liveSensor.stepCount > 0 ? liveSensor.stepCount : sensorState.recordedSteps} steps',
+                              value:
+                                  '${liveSensor.stepCount > 0 ? liveSensor.stepCount : sensorState.recordedSteps} steps',
                               icon: Icons.directions_walk,
                             ),
                           ),
@@ -439,7 +551,8 @@ class CreatorMappingScreen extends ConsumerWidget {
                           Expanded(
                             child: _SensorMiniTile(
                               title: 'Compass Heading',
-                              value: '${liveSensor.heading.toStringAsFixed(1)}° (${liveSensor.calibratedHeading.toStringAsFixed(1)}° rel)',
+                              value:
+                                  '${liveSensor.heading.toStringAsFixed(1)}° (${liveSensor.calibratedHeading.toStringAsFixed(1)}° rel)',
                               icon: Icons.explore,
                             ),
                           ),
@@ -451,7 +564,8 @@ class CreatorMappingScreen extends ConsumerWidget {
                           Expanded(
                             child: _SensorMiniTile(
                               title: 'Relative Coords',
-                              value: 'X: ${liveSensor.x.toStringAsFixed(2)}m, Y: ${liveSensor.y.toStringAsFixed(2)}m',
+                              value:
+                                  'X: ${liveSensor.x.toStringAsFixed(2)}m, Y: ${liveSensor.y.toStringAsFixed(2)}m',
                               icon: Icons.my_location,
                             ),
                           ),
@@ -459,7 +573,8 @@ class CreatorMappingScreen extends ConsumerWidget {
                           Expanded(
                             child: _SensorMiniTile(
                               title: 'Est. Distance',
-                              value: '${liveSensor.distance.toStringAsFixed(2)} m',
+                              value:
+                                  '${liveSensor.distance.toStringAsFixed(2)} m',
                               icon: Icons.straighten,
                             ),
                           ),
@@ -468,7 +583,10 @@ class CreatorMappingScreen extends ConsumerWidget {
                       if (liveSensor.errorMessage != null) ...[
                         const SizedBox(height: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.amber.shade50,
                             borderRadius: BorderRadius.circular(8),
@@ -476,12 +594,20 @@ class CreatorMappingScreen extends ConsumerWidget {
                           ),
                           child: Row(
                             children: [
-                              Icon(Icons.warning_amber_rounded, size: 16, color: Colors.amber.shade900),
+                              Icon(
+                                Icons.warning_amber_rounded,
+                                size: 16,
+                                color: Colors.amber.shade900,
+                              ),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   liveSensor.errorMessage!,
-                                  style: TextStyle(fontSize: 11, color: Colors.amber.shade900, height: 1.3),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.amber.shade900,
+                                    height: 1.3,
+                                  ),
                                 ),
                               ),
                             ],
@@ -493,12 +619,19 @@ class CreatorMappingScreen extends ConsumerWidget {
                       LayoutBuilder(
                         builder: (context, constraints) {
                           final isCompact = constraints.maxWidth < 380;
-                          final isWalking = liveSensor.isRunning || sensorState.isRecordingWalkthrough;
+                          final isWalking =
+                              liveSensor.isRunning ||
+                              sensorState.isRecordingWalkthrough;
 
-                          final walkthroughNotifier = ref.read(walkthroughProvider.notifier);
+                          final walkthroughNotifier = ref.read(
+                            walkthroughProvider.notifier,
+                          );
                           final startStopButton = OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
                             ),
                             onPressed: () {
                               if (isWalking) {
@@ -517,19 +650,26 @@ class CreatorMappingScreen extends ConsumerWidget {
                               color: isWalking ? Colors.red : AppColors.primary,
                             ),
                             label: Text(
-                              isWalking ? 'Stop Walkthrough' : 'Start Walkthrough',
+                              isWalking
+                                  ? 'Stop Walkthrough'
+                                  : 'Start Walkthrough',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: isWalking ? Colors.red : AppColors.primary,
+                                color: isWalking
+                                    ? Colors.red
+                                    : AppColors.primary,
                               ),
                             ),
                           );
 
                           final calibrateButton = OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 8,
+                              ),
                             ),
                             onPressed: () => liveSensorNotifier.calibrate(),
                             icon: const Icon(Icons.tune, size: 14),
@@ -543,7 +683,10 @@ class CreatorMappingScreen extends ConsumerWidget {
 
                           final resetButton = OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 8,
+                              ),
                             ),
                             onPressed: () {
                               liveSensorNotifier.reset();
@@ -628,14 +771,21 @@ class _StatusCounter extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             '$count',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: color),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 18,
+              color: color,
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: 2),
           Text(
             label,
-            style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
+            style: const TextStyle(
+              fontSize: 10,
+              color: AppColors.textSecondary,
+            ),
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -678,14 +828,20 @@ class _SensorMiniTile extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: AppColors.textMuted,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 1),
                 Text(
                   value,
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

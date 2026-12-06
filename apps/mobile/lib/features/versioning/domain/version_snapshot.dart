@@ -33,10 +33,11 @@ class VersionSnapshot {
       versionTag: json['versionTag'] as String? ?? '',
       changeSummary: json['changeSummary'] as String? ?? '',
       createdBy: json['createdBy'] as String? ?? '',
-      createdAt: json['createdAt'] != null 
+      createdAt: json['createdAt'] != null
           ? DateTime.tryParse(json['createdAt'] as String) ?? DateTime.now()
           : DateTime.now(),
-      graphSnapshot: (json['graphSnapshot'] as Map<String, dynamic>?) ?? const {},
+      graphSnapshot:
+          (json['graphSnapshot'] as Map<String, dynamic>?) ?? const {},
       status: json['status'] as String? ?? 'published',
       parentVersionId: json['parentVersionId'] as String?,
     );

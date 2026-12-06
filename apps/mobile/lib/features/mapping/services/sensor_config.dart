@@ -39,4 +39,25 @@ abstract final class SensorConfig {
 
   /// Zero-offset alignment tolerance in degrees.
   static const double headingToleranceDegrees = 0.5;
+
+  /// Minimum expected Earth magnetic field magnitude in microteslas (typical: 25-65 uT).
+  static const double minEarthMagneticField = 20.0;
+
+  /// Maximum expected Earth magnetic field magnitude in microteslas (distorted/ferromagnetic threshold: > 70 uT).
+  static const double maxEarthMagneticField = 70.0;
+
+  /// Nominal Earth magnetic field magnitude reference in microteslas.
+  static const double nominalEarthMagneticField = 45.0;
+
+  /// Maximum angular velocity magnitude (rad/s) considered stationary for gyro zero-bias calibration (~8.6 deg/s).
+  static const double maxStationaryAngularVelocity = 0.15;
+
+  /// Maximum deviation from 1g (9.81 m/s^2) considered stationary for gyro zero-bias calibration.
+  static const double maxStationaryAccelerationDeviation = 1.5;
+
+  /// Angular velocity deadband threshold (rad/s) below which stationary gyro drift is not integrated.
+  static const double gyroStationaryDeadband = 0.015;
+
+  /// Number of samples averaged to compute stationary gyroscope zero-bias.
+  static const int gyroCalibrationSampleCount = 10;
 }

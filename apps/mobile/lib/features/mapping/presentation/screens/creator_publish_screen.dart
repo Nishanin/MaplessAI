@@ -18,7 +18,8 @@ class CreatorPublishScreen extends ConsumerStatefulWidget {
   const CreatorPublishScreen({super.key});
 
   @override
-  ConsumerState<CreatorPublishScreen> createState() => _CreatorPublishScreenState();
+  ConsumerState<CreatorPublishScreen> createState() =>
+      _CreatorPublishScreenState();
 }
 
 class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
@@ -57,23 +58,33 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.lock_outline, size: 56, color: AppColors.textMuted),
+                const Icon(
+                  Icons.lock_outline,
+                  size: 56,
+                  color: AppColors.textMuted,
+                ),
                 const SizedBox(height: AppSpacing.md),
                 Text(
                   'Creator Access Only',
-                  style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.bold),
+                  style: AppTypography.titleLarge.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   'This workspace is reserved for authorized map creators and facility staff. Visitors can explore published maps and navigate routes.',
-                  style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                  style: AppTypography.bodySmall.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 AppButton(
                   label: 'Return to Visitor Navigation',
                   icon: Icons.explore,
-                  onPressed: () => Navigator.of(context).pushReplacementNamed(AppRouter.home),
+                  onPressed: () => Navigator.of(
+                    context,
+                  ).pushReplacementNamed(AppRouter.home),
                 ),
               ],
             ),
@@ -92,10 +103,16 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.error_outline, size: 64, color: AppColors.textMuted),
+              const Icon(
+                Icons.error_outline,
+                size: 64,
+                color: AppColors.textMuted,
+              ),
               const SizedBox(height: AppSpacing.md),
-              const Text('No map selected for publishing.',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const Text(
+                'No map selected for publishing.',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
               const SizedBox(height: AppSpacing.sm),
               AppButton(
                 label: 'Back to Creator Dashboard',
@@ -110,7 +127,8 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
     final isValid = creatorState.isReadyToPublish;
     final isLoading = creatorState.isLoading;
 
-    if (_publishedSuccess || draft.lifecycleState == MapLifecycleState.published) {
+    if (_publishedSuccess ||
+        draft.lifecycleState == MapLifecycleState.published) {
       return AppScaffold(
         title: 'Publish Successful',
         body: Padding(
@@ -126,18 +144,26 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                     color: AppColors.success.withValues(alpha: 0.1),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.check_circle, size: 56, color: AppColors.success),
+                  child: const Icon(
+                    Icons.check_circle,
+                    size: 56,
+                    color: AppColors.success,
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Text(
                   'Map Published Successfully!',
-                  style: AppTypography.headlineSmall.copyWith(fontWeight: FontWeight.bold),
+                  style: AppTypography.headlineSmall.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   '${draft.building.name} • ${draft.floor.name}',
-                  style: AppTypography.titleMedium.copyWith(color: AppColors.textSecondary),
+                  style: AppTypography.titleMedium.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: AppSpacing.lg),
@@ -150,15 +176,26 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                     children: [
                       _DetailRow(label: 'Draft ID', value: draft.id),
                       const Divider(height: 16),
-                      _DetailRow(label: 'Locations', value: '${draft.nodes.length} nodes'),
+                      _DetailRow(
+                        label: 'Locations',
+                        value: '${draft.nodes.length} nodes',
+                      ),
                       const Divider(height: 16),
-                      _DetailRow(label: 'Connections', value: '${draft.edges.length} edges'),
+                      _DetailRow(
+                        label: 'Connections',
+                        value: '${draft.edges.length} edges',
+                      ),
                       const Divider(height: 16),
-                      _DetailRow(label: 'Semantic Tags', value: '${draft.metadata.length} entries'),
+                      _DetailRow(
+                        label: 'Semantic Tags',
+                        value: '${draft.metadata.length} entries',
+                      ),
                       const Divider(height: 16),
-                      const _DetailRow(
+                      _DetailRow(
                         label: 'Storage Backend',
-                        value: 'Mock Repository (isMock: true)',
+                        value: draft.isMockStored
+                            ? 'Mock Repository (isMock: true)'
+                            : 'MapLess Live Backend API (Port 3000)',
                       ),
                     ],
                   ),
@@ -179,7 +216,10 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                   variant: AppButtonVariant.outlined,
                   isFullWidth: true,
                   onPressed: () {
-                    Navigator.pushReplacementNamed(context, AppRouter.buildings);
+                    Navigator.pushReplacementNamed(
+                      context,
+                      AppRouter.buildings,
+                    );
                   },
                 ),
               ],
@@ -210,34 +250,59 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                         Expanded(
                           child: Text(
                             draft.building.name,
-                            style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.bold),
+                            style: AppTypography.titleMedium.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         AppStatusChip(
                           label: draft.lifecycleState.name.toUpperCase(),
-                          status: isValid ? AppStatusType.active : AppStatusType.warning,
+                          status: isValid
+                              ? AppStatusType.active
+                              : AppStatusType.warning,
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Floor: ${draft.floor.name} (Level ${draft.floor.floorNumber})',
-                      style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondary),
+                      style: AppTypography.bodyMedium.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     const Divider(height: 1),
                     const SizedBox(height: AppSpacing.md),
-                    _DetailRow(label: 'Building Category', value: draft.building.category),
+                    _DetailRow(
+                      label: 'Building Category',
+                      value: draft.building.category,
+                    ),
                     const SizedBox(height: 8),
-                    _DetailRow(label: 'Campus Coordinates', value: '${draft.building.latitude}, ${draft.building.longitude}'),
+                    _DetailRow(
+                      label: 'Campus Coordinates',
+                      value:
+                          '${draft.building.latitude}, ${draft.building.longitude}',
+                    ),
                     const SizedBox(height: 8),
-                    _DetailRow(label: 'Floor Elevation', value: '${draft.floor.elevation}m'),
+                    _DetailRow(
+                      label: 'Floor Elevation',
+                      value: '${draft.floor.elevation}m',
+                    ),
                     const SizedBox(height: 8),
-                    _DetailRow(label: 'Locations Plotted', value: '${draft.nodes.length} nodes'),
+                    _DetailRow(
+                      label: 'Locations Plotted',
+                      value: '${draft.nodes.length} nodes',
+                    ),
                     const SizedBox(height: 8),
-                    _DetailRow(label: 'Path Connections', value: '${draft.edges.length} edges'),
+                    _DetailRow(
+                      label: 'Path Connections',
+                      value: '${draft.edges.length} edges',
+                    ),
                     const SizedBox(height: 8),
-                    _DetailRow(label: 'Semantic Metadata', value: '${draft.metadata.length} annotations'),
+                    _DetailRow(
+                      label: 'Semantic Metadata',
+                      value: '${draft.metadata.length} annotations',
+                    ),
                   ],
                 ),
               ),
@@ -251,16 +316,26 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                   decoration: BoxDecoration(
                     color: AppColors.success.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
+                    border: Border.all(
+                      color: AppColors.success.withValues(alpha: 0.3),
+                    ),
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.check_circle_outline, color: AppColors.success, size: 24),
+                      Icon(
+                        Icons.check_circle_outline,
+                        color: AppColors.success,
+                        size: 24,
+                      ),
                       SizedBox(width: 12),
                       Expanded(
                         child: Text(
                           'Graph validation passed. The indoor topological model is structurally sound and ready for publication.',
-                          style: TextStyle(color: AppColors.success, fontSize: 13, fontWeight: FontWeight.w500),
+                          style: TextStyle(
+                            color: AppColors.success,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                     ],
@@ -272,16 +347,26 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                   decoration: BoxDecoration(
                     color: AppColors.error.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+                    border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.3),
+                    ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline, color: AppColors.error, size: 24),
+                      const Icon(
+                        Icons.error_outline,
+                        color: AppColors.error,
+                        size: 24,
+                      ),
                       const SizedBox(width: 12),
                       const Expanded(
                         child: Text(
                           'Graph has not passed validation. Please resolve all topological errors in the editor before publishing.',
-                          style: TextStyle(color: AppColors.error, fontSize: 13, fontWeight: FontWeight.w500),
+                          style: TextStyle(
+                            color: AppColors.error,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -295,7 +380,7 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
 
               const SizedBox(height: AppSpacing.md),
 
-              // Mock Persistence Notice
+              // Backend Connection / Mode Notice
               AppCard(
                 variant: AppCardVariant.outlined,
                 borderColor: AppColors.border,
@@ -303,30 +388,63 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Icon(Icons.info_outline, size: 18, color: AppColors.info),
-                        SizedBox(width: 8),
-                        Text(
-                          'Mock Storage Persistence Notice',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        Row(
+                          children: [
+                            Icon(
+                              ref.watch(creatorUseMockProvider)
+                                  ? Icons.offline_bolt_outlined
+                                  : Icons.cloud_done_outlined,
+                              size: 18,
+                              color: ref.watch(creatorUseMockProvider)
+                                  ? AppColors.warning
+                                  : AppColors.success,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              ref.watch(creatorUseMockProvider)
+                                  ? 'Mock Storage Persistence Notice (Offline Mode)'
+                                  : 'Mock Storage Persistence Notice & Backend Integration',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Switch(
+                          value: ref.watch(creatorUseMockProvider),
+                          onChanged: (v) {
+                            ref.read(creatorUseMockProvider.notifier).state = v;
+                          },
                         ),
                       ],
                     ),
                     const SizedBox(height: 6),
-                    const Text(
-                      'Phase 3 UI publishes to the isolated in-memory ICreatorMappingRepository (isMock: true). Cloud/backend persistence and multi-user sync are handled in downstream phases.',
-                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    Text(
+                      ref.watch(creatorUseMockProvider)
+                          ? 'Publishing will save to local in-memory MockCreatorMappingRepository (offline testing).'
+                          : 'Publishing will send full immutable map snapshots to MapLess AI backend API (http://localhost:3000).',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     // Developer Simulation Toggle
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Simulate Server Error (Testing)', style: TextStyle(fontSize: 12)),
+                        const Text(
+                          'Simulate Server Error (Testing)',
+                          style: TextStyle(fontSize: 12),
+                        ),
                         Switch(
                           value: _simulateFailure,
-                          onChanged: (v) => setState(() => _simulateFailure = v),
+                          onChanged: (v) =>
+                              setState(() => _simulateFailure = v),
                         ),
                       ],
                     ),
@@ -347,12 +465,19 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.warning, color: AppColors.error, size: 20),
+                      const Icon(
+                        Icons.warning,
+                        color: AppColors.error,
+                        size: 20,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           creatorState.errorMessage!,
-                          style: const TextStyle(color: AppColors.error, fontSize: 12),
+                          style: const TextStyle(
+                            color: AppColors.error,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
                     ],
@@ -395,7 +520,10 @@ class _DetailRow extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+        ),
         Flexible(
           child: Text(
             value,

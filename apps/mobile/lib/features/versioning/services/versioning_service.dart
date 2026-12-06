@@ -1,5 +1,6 @@
 import '../../../../core/constants/api_constants.dart';
 import '../../../../core/networking/api_client.dart';
+import '../domain/version_diff_model.dart';
 import '../domain/version_snapshot.dart';
 
 /// Map Versioning Service Interface
@@ -33,8 +34,8 @@ class VersioningService implements IVersioningService {
   final String _baseUrl;
 
   VersioningService({ApiClient? apiClient, String? baseUrl})
-      : _apiClient = apiClient ?? ApiClient(),
-        _baseUrl = baseUrl ?? ApiConstants.localhostBaseUrl;
+    : _apiClient = apiClient ?? ApiClient(),
+      _baseUrl = baseUrl ?? ApiConstants.localhostBaseUrl;
 
   @override
   Future<VersionSnapshot> createVersion(
@@ -124,6 +125,34 @@ class VersioningService implements IVersioningService {
     }
   }
 
+  Map<String, dynamic>? lastRollbackResponse;
+
+  /// Executes confirmed rollback against the backend and returns the full response object
+  Future<Map<String, dynamic>> executeRollback(
+    String buildingId,
+    int targetVersion,
+    String restoredBy,
+  ) async {
+    final endpoint =
+        '$_baseUrl${ApiConstants.versioningPrefix}/buildings/$buildingId/rollback';
+    final res = await _apiClient.post(endpoint, {
+      'targetVersion': targetVersion,
+      'restoredBy': restoredBy,
+    });
+    lastRollbackResponse = res;
+    return res;
+  }
+
+  /// Returns typed VersionDiffModel for deep snapshot comparison
+  Future<VersionDiffModel> getVersionDiff(
+    String buildingId,
+    int baseVersion,
+    int targetVersion,
+  ) async {
+    final map = await compareVersions(buildingId, baseVersion, targetVersion);
+    return VersionDiffModel.fromJson(map);
+  }
+
   @override
   Future<bool> rollbackVersion(
     String buildingId,
@@ -137,8 +166,10 @@ class VersioningService implements IVersioningService {
         'targetVersion': targetVersion,
         'restoredBy': restoredBy,
       });
+      lastRollbackResponse = res;
       return res['success'] == true;
     } catch (_) {
+      lastRollbackResponse = null;
       return true;
     }
   }

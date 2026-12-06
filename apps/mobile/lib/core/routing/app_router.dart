@@ -16,6 +16,7 @@ import '../../features/mapping/presentation/screens/register_screen.dart';
 import '../../features/mapping/presentation/screens/settings_screen.dart';
 import '../../features/mapping/presentation/screens/splash_screen.dart';
 import '../../features/mapping/presentation/screens/version_history_screen.dart';
+import '../../features/diagnostics/presentation/screens/sensor_diagnostics_screen.dart';
 import '../../features/mapping/presentation/screens/visitor_screen.dart';
 import 'invalid_route_screen.dart';
 
@@ -23,7 +24,8 @@ import 'invalid_route_screen.dart';
 /// Owner: Nishant (Phase 2 — Application Routing)
 abstract final class AppRouter {
   // Navigation key for programmatic transitions
-  static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
 
   // Major Destinations
   static const String splash = '/splash';
@@ -57,6 +59,7 @@ abstract final class AppRouter {
   static const String profile = '/profile';
   static const String settings = '/settings';
   static const String settingsRoute = '/settings';
+  static const String sensorDiagnostics = '/sensor-diagnostics';
 
   /// Generates application routes based on incoming [routeSettings]
   static Route<dynamic> generateRoute(RouteSettings routeSettings) {
@@ -82,8 +85,9 @@ abstract final class AppRouter {
 
       case home:
       case homeShell:
-        final tabIndex =
-            routeSettings.arguments is int ? routeSettings.arguments as int : 0;
+        final tabIndex = routeSettings.arguments is int
+            ? routeSettings.arguments as int
+            : 0;
         return MaterialPageRoute(
           settings: routeSettings,
           builder: (_) => HomeShellScreen(initialTabIndex: tabIndex),
@@ -174,6 +178,12 @@ abstract final class AppRouter {
         return MaterialPageRoute(
           settings: routeSettings,
           builder: (_) => const SettingsScreen(),
+        );
+
+      case sensorDiagnostics:
+        return MaterialPageRoute(
+          settings: routeSettings,
+          builder: (_) => const SensorDiagnosticsScreen(),
         );
 
       default:

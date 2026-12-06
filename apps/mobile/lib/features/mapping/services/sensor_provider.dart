@@ -75,10 +75,20 @@ class SensorNotifier extends StateNotifier<SensorState> {
     _service.setStepLength(length);
     state = _service.state;
   }
+
+  SensorReading3D get latestRawAccelerometer => _service.latestRawAccelerometer;
+  SensorReading3D get latestFilteredAccelerometer =>
+      _service.latestFilteredAccelerometer;
+  SensorReading3D get latestRawGyroscope => _service.latestRawGyroscope;
+  SensorReading3D get latestRawMagnetometer => _service.latestRawMagnetometer;
+  SensorReading3D get gyroBias => _service.gyroBias;
+  int? get initialHardwareStepOffset => _service.initialHardwareStepOffset;
 }
 
 /// Global StateNotifierProvider exposing clean immutable SensorState
-final sensorStateProvider = StateNotifierProvider<SensorNotifier, SensorState>((ref) {
+final sensorStateProvider = StateNotifierProvider<SensorNotifier, SensorState>((
+  ref,
+) {
   final service = ref.watch(sensorServiceProvider);
   return SensorNotifier(service);
 });

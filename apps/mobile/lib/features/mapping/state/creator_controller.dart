@@ -8,15 +8,11 @@ import '../../../core/state/spatial_state.dart';
 import '../domain/creator_mapping_repository.dart';
 import '../domain/map_draft_model.dart';
 import '../domain/map_validation_service.dart';
+import '../services/api_creator_mapping_repository.dart';
 import '../services/mock_creator_mapping_repository.dart';
 
 /// Status of asynchronous creator operations
-enum CreatorOperationStatus {
-  idle,
-  loading,
-  success,
-  error,
-}
+enum CreatorOperationStatus { idle, loading, success, error }
 
 /// Creator Mapping UI State
 /// Owner: Nishant (Phase 3 — Creator State Management)
@@ -77,14 +73,22 @@ class CreatorState {
       activeDraft: clearActiveDraft ? null : (activeDraft ?? this.activeDraft),
       savedDrafts: savedDrafts ?? this.savedDrafts,
       publishedMaps: publishedMaps ?? this.publishedMaps,
-      selectedNode: clearSelectedNode ? null : (selectedNode ?? this.selectedNode),
-      selectedEdge: clearSelectedEdge ? null : (selectedEdge ?? this.selectedEdge),
-      connectSourceNode:
-          clearConnectSourceNode ? null : (connectSourceNode ?? this.connectSourceNode),
-      validationResult:
-          clearValidationResult ? null : (validationResult ?? this.validationResult),
+      selectedNode: clearSelectedNode
+          ? null
+          : (selectedNode ?? this.selectedNode),
+      selectedEdge: clearSelectedEdge
+          ? null
+          : (selectedEdge ?? this.selectedEdge),
+      connectSourceNode: clearConnectSourceNode
+          ? null
+          : (connectSourceNode ?? this.connectSourceNode),
+      validationResult: clearValidationResult
+          ? null
+          : (validationResult ?? this.validationResult),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
-      successMessage: clearSuccess ? null : (successMessage ?? this.successMessage),
+      successMessage: clearSuccess
+          ? null
+          : (successMessage ?? this.successMessage),
     );
   }
 }
@@ -94,12 +98,10 @@ class CreatorController extends StateNotifier<CreatorState> {
   final ICreatorMappingRepository _repository;
   final Ref? _ref;
 
-  CreatorController({
-    ICreatorMappingRepository? repository,
-    Ref? ref,
-  })  : _repository = repository ?? MockCreatorMappingRepository(),
-        _ref = ref,
-        super(const CreatorState()) {
+  CreatorController({ICreatorMappingRepository? repository, Ref? ref})
+    : _repository = repository ?? MockCreatorMappingRepository(),
+      _ref = ref,
+      super(const CreatorState()) {
     loadProjects();
   }
 
@@ -192,7 +194,8 @@ class CreatorController extends StateNotifier<CreatorState> {
       latitude: latitude,
       longitude: longitude,
       metadata: {
-        if (description != null && description.isNotEmpty) 'description': description.trim(),
+        if (description != null && description.isNotEmpty)
+          'description': description.trim(),
         'createdBy': 'Creator',
       },
     );
@@ -255,7 +258,8 @@ class CreatorController extends StateNotifier<CreatorState> {
   void addNode(NodeModel node) {
     if (state.activeDraft == null) return;
 
-    final updatedNodes = List<NodeModel>.from(state.activeDraft!.nodes)..add(node);
+    final updatedNodes = List<NodeModel>.from(state.activeDraft!.nodes)
+      ..add(node);
     final updatedDraft = state.activeDraft!.copyWith(
       nodes: updatedNodes,
       lifecycleState: MapLifecycleState.draft, // Reset to draft when modified
@@ -295,7 +299,9 @@ class CreatorController extends StateNotifier<CreatorState> {
   void deleteNode(String nodeId) {
     if (state.activeDraft == null) return;
 
-    final updatedNodes = state.activeDraft!.nodes.where((n) => n.id != nodeId).toList();
+    final updatedNodes = state.activeDraft!.nodes
+        .where((n) => n.id != nodeId)
+        .toList();
     // Safely remove all edges referencing this node
     final updatedEdges = state.activeDraft!.edges
         .where((e) => e.startNodeId != nodeId && e.endNodeId != nodeId)
@@ -341,12 +347,14 @@ class CreatorController extends StateNotifier<CreatorState> {
     if (exists) {
       state = state.copyWith(
         operationStatus: CreatorOperationStatus.error,
-        errorMessage: 'An edge already connects these two nodes in this direction.',
+        errorMessage:
+            'An edge already connects these two nodes in this direction.',
       );
       return false;
     }
 
-    final updatedEdges = List<EdgeModel>.from(state.activeDraft!.edges)..add(edge);
+    final updatedEdges = List<EdgeModel>.from(state.activeDraft!.edges)
+      ..add(edge);
     final updatedDraft = state.activeDraft!.copyWith(
       edges: updatedEdges,
       lifecycleState: MapLifecycleState.draft,
@@ -416,7 +424,9 @@ class CreatorController extends StateNotifier<CreatorState> {
   void deleteEdge(String edgeId) {
     if (state.activeDraft == null) return;
 
-    final updatedEdges = state.activeDraft!.edges.where((e) => e.id != edgeId).toList();
+    final updatedEdges = state.activeDraft!.edges
+        .where((e) => e.id != edgeId)
+        .toList();
     final updatedDraft = state.activeDraft!.copyWith(
       edges: updatedEdges,
       lifecycleState: MapLifecycleState.draft,
@@ -442,10 +452,13 @@ class CreatorController extends StateNotifier<CreatorState> {
   void addOrUpdateMetadata(SemanticMetadataModel metadata) {
     if (state.activeDraft == null) return;
 
-    final existingIndex = state.activeDraft!.metadata
-        .indexWhere((m) => m.entityId == metadata.entityId);
+    final existingIndex = state.activeDraft!.metadata.indexWhere(
+      (m) => m.entityId == metadata.entityId,
+    );
 
-    final updatedList = List<SemanticMetadataModel>.from(state.activeDraft!.metadata);
+    final updatedList = List<SemanticMetadataModel>.from(
+      state.activeDraft!.metadata,
+    );
     if (existingIndex >= 0) {
       updatedList[existingIndex] = metadata;
     } else {
@@ -486,7 +499,12 @@ class CreatorController extends StateNotifier<CreatorState> {
     if (state.activeDraft == null) {
       const res = ValidationResult(
         isValid: false,
-        issues: [ValidationIssue(message: 'No active draft to validate.', isError: true)],
+        issues: [
+          ValidationIssue(
+            message: 'No active draft to validate.',
+            isError: true,
+          ),
+        ],
       );
       state = state.copyWith(validationResult: res);
       return res;
@@ -494,14 +512,18 @@ class CreatorController extends StateNotifier<CreatorState> {
 
     final result = MapValidationService.validateDraft(state.activeDraft!);
     final updatedDraft = state.activeDraft!.copyWith(
-      lifecycleState: result.isValid ? MapLifecycleState.validated : MapLifecycleState.draft,
+      lifecycleState: result.isValid
+          ? MapLifecycleState.validated
+          : MapLifecycleState.draft,
     );
 
     state = state.copyWith(
       activeDraft: updatedDraft,
       validationResult: result,
       clearError: result.isValid,
-      errorMessage: result.isValid ? null : 'Map graph contains validation errors.',
+      errorMessage: result.isValid
+          ? null
+          : 'Map graph contains validation errors.',
     );
     return result;
   }
@@ -518,7 +540,8 @@ class CreatorController extends StateNotifier<CreatorState> {
         operationStatus: CreatorOperationStatus.success,
         activeDraft: saved,
         savedDrafts: updatedDrafts,
-        successMessage: 'Draft "${saved.building.name} - ${saved.floor.name}" saved locally.',
+        successMessage:
+            'Draft "${saved.building.name} - ${saved.floor.name}" saved locally.',
         clearError: true,
       );
       return true;
@@ -552,7 +575,9 @@ class CreatorController extends StateNotifier<CreatorState> {
   }
 
   /// Submits the active draft for publishing
-  Future<PublishResult> publishCurrentDraft({bool simulateFailure = false}) async {
+  Future<PublishResult> publishCurrentDraft({
+    bool simulateFailure = false,
+  }) async {
     if (state.activeDraft == null) {
       const err = 'Cannot publish: No active map draft selected.';
       state = state.copyWith(
@@ -562,8 +587,20 @@ class CreatorController extends StateNotifier<CreatorState> {
       return PublishResult.failure(
         draft: MapDraft(
           id: 'invalid',
-          building: const BuildingModel(id: '', name: '', address: '', category: '', latitude: 0, longitude: 0),
-          floor: const FloorModel(id: '', buildingId: '', floorNumber: 0, name: ''),
+          building: const BuildingModel(
+            id: '',
+            name: '',
+            address: '',
+            category: '',
+            latitude: 0,
+            longitude: 0,
+          ),
+          floor: const FloorModel(
+            id: '',
+            buildingId: '',
+            floorNumber: 0,
+            name: '',
+          ),
           lastUpdated: DateTime.now(),
         ),
         isMock: true,
@@ -574,7 +611,8 @@ class CreatorController extends StateNotifier<CreatorState> {
     // Step 1: Must validate before publishing
     final validation = validateCurrentDraft();
     if (!validation.isValid) {
-      const err = 'Cannot publish an invalid map. Please resolve all validation errors first.';
+      const err =
+          'Cannot publish an invalid map. Please resolve all validation errors first.';
       state = state.copyWith(
         operationStatus: CreatorOperationStatus.error,
         errorMessage: err,
@@ -587,7 +625,10 @@ class CreatorController extends StateNotifier<CreatorState> {
     }
 
     // Step 2: Publish request
-    state = state.copyWith(operationStatus: CreatorOperationStatus.loading, clearError: true);
+    state = state.copyWith(
+      operationStatus: CreatorOperationStatus.loading,
+      clearError: true,
+    );
 
     final result = await _repository.publishMap(
       state.activeDraft!,
@@ -597,6 +638,13 @@ class CreatorController extends StateNotifier<CreatorState> {
     if (result.isSuccess) {
       final updatedDrafts = await _repository.getDrafts();
       final updatedPublished = await _repository.getPublishedMaps();
+
+      // Refresh active map state in spatialStateProvider
+      if (_ref != null && result.draft.building.id.isNotEmpty) {
+        final spatialNotifier = _ref.read(spatialStateProvider.notifier);
+        spatialNotifier.selectBuilding(result.draft.building);
+        spatialNotifier.selectFloor(result.draft.floor);
+      }
 
       state = state.copyWith(
         operationStatus: CreatorOperationStatus.success,
@@ -623,7 +671,24 @@ class CreatorController extends StateNotifier<CreatorState> {
   }
 }
 
+/// Provider for toggling between production API repository and offline mock repository
+final creatorUseMockProvider = StateProvider<bool>((ref) => true);
+
+/// Repository provider resolving to ApiCreatorMappingRepository or MockCreatorMappingRepository
+final creatorMappingRepositoryProvider = Provider<ICreatorMappingRepository>((
+  ref,
+) {
+  final useMock = ref.watch(creatorUseMockProvider);
+  if (useMock) {
+    return MockCreatorMappingRepository();
+  }
+  return ApiCreatorMappingRepository();
+});
+
 /// Global provider for Creator Mapping Controller
-final creatorProvider = StateNotifierProvider<CreatorController, CreatorState>((ref) {
-  return CreatorController(ref: ref);
+final creatorProvider = StateNotifierProvider<CreatorController, CreatorState>((
+  ref,
+) {
+  final repo = ref.watch(creatorMappingRepositoryProvider);
+  return CreatorController(repository: repo, ref: ref);
 });

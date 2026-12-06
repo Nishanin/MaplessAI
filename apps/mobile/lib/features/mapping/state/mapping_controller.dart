@@ -57,7 +57,8 @@ class MappingState {
       metadata: metadata ?? this.metadata,
       selectedNodeId: selectedNodeId ?? this.selectedNodeId,
       visitorCurrentNodeId: visitorCurrentNodeId ?? this.visitorCurrentNodeId,
-      isRecordingWalkthrough: isRecordingWalkthrough ?? this.isRecordingWalkthrough,
+      isRecordingWalkthrough:
+          isRecordingWalkthrough ?? this.isRecordingWalkthrough,
       recordedSteps: recordedSteps ?? this.recordedSteps,
       errorMessage: errorMessage,
     );
@@ -68,8 +69,8 @@ class MappingController extends StateNotifier<MappingState> {
   final ISensorService _sensorService;
 
   MappingController({ISensorService? sensorService})
-      : _sensorService = sensorService ?? SensorService(),
-        super(const MappingState());
+    : _sensorService = sensorService ?? SensorService(),
+      super(const MappingState());
 
   Future<void> loadMockDataset() async {
     state = state.copyWith(isLoading: true, errorMessage: null);
@@ -86,6 +87,24 @@ class MappingController extends StateNotifier<MappingState> {
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
+  }
+
+  /// Updates active map state from a published snapshot or rollback operation
+  void updateMapState({
+    BuildingModel? building,
+    FloorModel? floor,
+    List<NodeModel>? nodes,
+    List<EdgeModel>? edges,
+    List<SemanticMetadataModel>? metadata,
+  }) {
+    state = state.copyWith(
+      building: building ?? state.building,
+      currentFloor: floor ?? state.currentFloor,
+      nodes: nodes ?? state.nodes,
+      edges: edges ?? state.edges,
+      metadata: metadata ?? state.metadata,
+      selectedNodeId: null,
+    );
   }
 
   void selectNode(String? nodeId) {
@@ -108,7 +127,9 @@ class MappingController extends StateNotifier<MappingState> {
   }
 }
 
-final mappingProvider = StateNotifierProvider<MappingController, MappingState>((ref) {
+final mappingProvider = StateNotifierProvider<MappingController, MappingState>((
+  ref,
+) {
   final sensorService = ref.watch(sensorServiceProvider);
   return MappingController(sensorService: sensorService);
 });

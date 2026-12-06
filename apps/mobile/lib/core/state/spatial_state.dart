@@ -34,8 +34,10 @@ class SpatialState {
     this.errorMessage,
   });
 
-  bool get hasValidSelection => selectedBuilding != null && selectedFloor != null;
-  bool get hasRoutePoints => selectedCurrentLocation != null && selectedDestination != null;
+  bool get hasValidSelection =>
+      selectedBuilding != null && selectedFloor != null;
+  bool get hasRoutePoints =>
+      selectedCurrentLocation != null && selectedDestination != null;
 
   SpatialState copyWith({
     bool? isLoading,
@@ -58,13 +60,19 @@ class SpatialState {
   }) {
     return SpatialState(
       isLoading: isLoading ?? this.isLoading,
-      selectedBuilding: clearBuilding ? null : (selectedBuilding ?? this.selectedBuilding),
+      selectedBuilding: clearBuilding
+          ? null
+          : (selectedBuilding ?? this.selectedBuilding),
       selectedFloor: clearFloor ? null : (selectedFloor ?? this.selectedFloor),
-      selectedCurrentLocation:
-          clearCurrentLocation ? null : (selectedCurrentLocation ?? this.selectedCurrentLocation),
-      selectedDestination:
-          clearDestination ? null : (selectedDestination ?? this.selectedDestination),
-      selectedNode: clearSelectedNode ? null : (selectedNode ?? this.selectedNode),
+      selectedCurrentLocation: clearCurrentLocation
+          ? null
+          : (selectedCurrentLocation ?? this.selectedCurrentLocation),
+      selectedDestination: clearDestination
+          ? null
+          : (selectedDestination ?? this.selectedDestination),
+      selectedNode: clearSelectedNode
+          ? null
+          : (selectedNode ?? this.selectedNode),
       availableBuildings: availableBuildings ?? this.availableBuildings,
       availableFloors: availableFloors ?? this.availableFloors,
       availableNodes: availableNodes ?? this.availableNodes,
@@ -77,7 +85,10 @@ class SpatialState {
 /// Controller managing application spatial selection state
 class SpatialController extends StateNotifier<SpatialState> {
   SpatialController({SpatialState? initialState, bool autoInitialize = true})
-      : super(initialState ?? const SpatialState(availableBuildings: _defaultBuildings)) {
+    : super(
+        initialState ??
+            const SpatialState(availableBuildings: _defaultBuildings),
+      ) {
     if (autoInitialize && initialState == null) {
       initialize();
     }
@@ -422,8 +433,12 @@ class SpatialController extends StateNotifier<SpatialState> {
           availableFloors: _defaultAb1Floors,
           availableNodes: dataset.nodes,
           availableEdges: dataset.edges,
-          selectedCurrentLocation: dataset.nodes.isNotEmpty ? dataset.nodes.first : null,
-          selectedDestination: dataset.nodes.length > 1 ? dataset.nodes.last : null,
+          selectedCurrentLocation: dataset.nodes.isNotEmpty
+              ? dataset.nodes.first
+              : null,
+          selectedDestination: dataset.nodes.length > 1
+              ? dataset.nodes.last
+              : null,
         );
         return;
       } catch (_) {
@@ -470,36 +485,40 @@ class SpatialController extends StateNotifier<SpatialState> {
     final floors = building.id == 'bld-vit-cc-01'
         ? _defaultAb1Floors
         : building.id == 'bld-vit-tt-02'
-            ? List.generate(
-                5,
-                (i) => FloorModel(
-                  id: 'flr-${building.id}-0${i + 1}',
-                  buildingId: building.id,
-                  floorNumber: i + 1,
-                  name: i == 0 ? 'Ground Floor (Lobby)' : 'Level ${i + 1}',
-                  elevation: i * 4.0,
-                ),
-              )
-            : [
-                FloorModel(
-                  id: 'flr-${building.id}-01',
-                  buildingId: building.id,
-                  floorNumber: 1,
-                  name: 'Ground Floor',
-                  elevation: 0.0,
-                ),
-                FloorModel(
-                  id: 'flr-${building.id}-02',
-                  buildingId: building.id,
-                  floorNumber: 2,
-                  name: 'Level 2',
-                  elevation: 4.0,
-                ),
-              ];
+        ? List.generate(
+            5,
+            (i) => FloorModel(
+              id: 'flr-${building.id}-0${i + 1}',
+              buildingId: building.id,
+              floorNumber: i + 1,
+              name: i == 0 ? 'Ground Floor (Lobby)' : 'Level ${i + 1}',
+              elevation: i * 4.0,
+            ),
+          )
+        : [
+            FloorModel(
+              id: 'flr-${building.id}-01',
+              buildingId: building.id,
+              floorNumber: 1,
+              name: 'Ground Floor',
+              elevation: 0.0,
+            ),
+            FloorModel(
+              id: 'flr-${building.id}-02',
+              buildingId: building.id,
+              floorNumber: 2,
+              name: 'Level 2',
+              elevation: 4.0,
+            ),
+          ];
 
     final initialFloor = floors.isNotEmpty ? floors.first : null;
-    final initialNodes = initialFloor != null ? _getNodesForFloor(initialFloor.id) : <NodeModel>[];
-    final initialEdges = initialFloor != null ? _getEdgesForFloor(initialFloor.id) : <EdgeModel>[];
+    final initialNodes = initialFloor != null
+        ? _getNodesForFloor(initialFloor.id)
+        : <NodeModel>[];
+    final initialEdges = initialFloor != null
+        ? _getEdgesForFloor(initialFloor.id)
+        : <EdgeModel>[];
 
     state = state.copyWith(
       selectedBuilding: building,
@@ -507,7 +526,9 @@ class SpatialController extends StateNotifier<SpatialState> {
       availableFloors: floors,
       availableNodes: initialNodes,
       availableEdges: initialEdges,
-      selectedCurrentLocation: initialNodes.isNotEmpty ? initialNodes.first : null,
+      selectedCurrentLocation: initialNodes.isNotEmpty
+          ? initialNodes.first
+          : null,
       selectedDestination: initialNodes.length > 1 ? initialNodes.last : null,
       clearSelectedNode: true,
       clearError: true,
@@ -551,12 +572,32 @@ class SpatialController extends StateNotifier<SpatialState> {
     );
   }
 
+  /// Sets loaded active graph elements directly (e.g. from version rollback or snapshot publication)
+  void setActiveGraph({
+    BuildingModel? building,
+    FloorModel? floor,
+    List<NodeModel>? nodes,
+    List<EdgeModel>? edges,
+  }) {
+    state = state.copyWith(
+      selectedBuilding: building ?? state.selectedBuilding,
+      selectedFloor: floor ?? state.selectedFloor,
+      availableNodes: nodes ?? state.availableNodes,
+      availableEdges: edges ?? state.availableEdges,
+      selectedCurrentLocation: (nodes != null && nodes.isNotEmpty)
+          ? nodes.first
+          : state.selectedCurrentLocation,
+      selectedDestination: (nodes != null && nodes.length > 1)
+          ? nodes.last
+          : state.selectedDestination,
+      clearSelectedNode: true,
+      clearError: true,
+    );
+  }
+
   /// Select a node for inspector / highlighted inspection
   void selectNode(NodeModel? node) {
-    state = state.copyWith(
-      selectedNode: node,
-      clearSelectedNode: node == null,
-    );
+    state = state.copyWith(selectedNode: node, clearSelectedNode: node == null);
   }
 
   /// Set user's current location node
@@ -639,6 +680,7 @@ class SpatialController extends StateNotifier<SpatialState> {
 }
 
 /// Global Riverpod Provider for Spatial State
-final spatialStateProvider = StateNotifierProvider<SpatialController, SpatialState>((ref) {
-  return SpatialController();
-});
+final spatialStateProvider =
+    StateNotifierProvider<SpatialController, SpatialState>((ref) {
+      return SpatialController();
+    });
