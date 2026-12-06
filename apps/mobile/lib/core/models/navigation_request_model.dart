@@ -12,6 +12,23 @@ class NavigationPreferencesModel {
     this.emergencyMode = false,
   });
 
+  bool get hasActiveRoutingConstraints =>
+      accessible || avoidStairs || avoidBlockedEdges || emergencyMode;
+
+  NavigationPreferencesModel copyWith({
+    bool? accessible,
+    bool? avoidStairs,
+    bool? avoidBlockedEdges,
+    bool? emergencyMode,
+  }) {
+    return NavigationPreferencesModel(
+      accessible: accessible ?? this.accessible,
+      avoidStairs: avoidStairs ?? this.avoidStairs,
+      avoidBlockedEdges: avoidBlockedEdges ?? this.avoidBlockedEdges,
+      emergencyMode: emergencyMode ?? this.emergencyMode,
+    );
+  }
+
   factory NavigationPreferencesModel.fromJson(Map<String, dynamic> json) {
     return NavigationPreferencesModel(
       accessible: json['accessible'] as bool? ?? false,
@@ -29,6 +46,20 @@ class NavigationPreferencesModel {
       'emergencyMode': emergencyMode,
     };
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is NavigationPreferencesModel &&
+        other.accessible == accessible &&
+        other.avoidStairs == avoidStairs &&
+        other.avoidBlockedEdges == avoidBlockedEdges &&
+        other.emergencyMode == emergencyMode;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(accessible, avoidStairs, avoidBlockedEdges, emergencyMode);
 }
 
 /// NavigationRequest domain model matching contracts/navigation-request.schema.json

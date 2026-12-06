@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../features/navigation/domain/spatial_graph.dart';
+import '../../features/navigation/services/building_graph_assembler.dart';
 import '../models/building_model.dart';
 import '../models/edge_model.dart';
 import '../models/floor_model.dart';
@@ -7,6 +9,7 @@ import '../utils/json_utils.dart';
 
 /// Global UI and Spatial Selection State
 /// Owner: Nishant (Phase 2 — Global UI State, Phase 5 — Spatial Visualization State)
+/// Multi-floor building-wide graph integration: Pratik (Phase 2)
 class SpatialState {
   final bool isLoading;
   final BuildingModel? selectedBuilding;
@@ -18,6 +21,11 @@ class SpatialState {
   final List<FloorModel> availableFloors;
   final List<NodeModel> availableNodes;
   final List<EdgeModel> availableEdges;
+  final List<NodeModel> buildingNodes;
+  final List<EdgeModel> buildingEdges;
+  final SpatialGraph? buildingGraph;
+  final GraphValidationResult? graphValidation;
+  final String dataSource;
   final String? errorMessage;
 
   const SpatialState({
@@ -31,6 +39,11 @@ class SpatialState {
     this.availableFloors = const [],
     this.availableNodes = const [],
     this.availableEdges = const [],
+    this.buildingNodes = const [],
+    this.buildingEdges = const [],
+    this.buildingGraph,
+    this.graphValidation,
+    this.dataSource = 'uninitialized',
     this.errorMessage,
   });
 
@@ -38,6 +51,70 @@ class SpatialState {
       selectedBuilding != null && selectedFloor != null;
   bool get hasRoutePoints =>
       selectedCurrentLocation != null && selectedDestination != null;
+  bool get hasBuildingGraph =>
+      buildingGraph != null && buildingGraph!.isNotEmpty;
+  bool get isMultiFloor => availableFloors.length > 1;
+
+  List<NodeModel> get effectiveBuildingNodes =>
+      buildingNodes.isNotEmpty ? buildingNodes : availableNodes;
+
+  List<EdgeModel> get effectiveBuildingEdges =>
+      buildingEdges.isNotEmpty ? buildingEdges : availableEdges;
+
+  /// Returns the [FloorModel] matching [floorId], or `null` if not found.
+  FloorModel? floorById(String floorId) {
+    for (final f in availableFloors) {
+      if (f.id == floorId) return f;
+    }
+    return null;
+  }
+
+  /// Returns all nodes on [floorId] from the building-wide node list.
+  List<NodeModel> nodesForFloor(String floorId) {
+    final source = effectiveBuildingNodes;
+    return List.unmodifiable(source.where((n) => n.floorId == floorId));
+  }
+
+  /// Returns intra-floor edges whose start and end nodes both reside on [floorId].
+  List<EdgeModel> intraFloorEdgesForFloor(String floorId) {
+    final floorNodeIds = effectiveBuildingNodes
+        .where((n) => n.floorId == floorId)
+        .map((n) => n.id)
+        .toSet();
+    return List.unmodifiable(
+      effectiveBuildingEdges.where(
+        (e) =>
+            floorNodeIds.contains(e.startNodeId) &&
+            floorNodeIds.contains(e.endNodeId),
+      ),
+    );
+  }
+
+  /// Returns cross-floor connector edges across all floors of the active building.
+  List<EdgeModel> get interFloorEdges {
+    final floorByNodeId = <String, String>{
+      for (final n in effectiveBuildingNodes) n.id: n.floorId,
+    };
+    return List.unmodifiable(
+      effectiveBuildingEdges.where((e) {
+        final fromFloor = floorByNodeId[e.startNodeId];
+        final toFloor = floorByNodeId[e.endNodeId];
+        return fromFloor != null && toFloor != null && fromFloor != toFloor;
+      }),
+    );
+  }
+
+  /// Returns the building-wide [SpatialGraph], or constructs one from the
+  /// current nodes/edges if [buildingGraph] has not been pre-assembled.
+  SpatialGraph buildSpatialGraph() {
+    if (buildingGraph != null && buildingGraph!.isNotEmpty) {
+      return buildingGraph!;
+    }
+    return SpatialGraph.fromNodesAndEdges(
+      effectiveBuildingNodes,
+      effectiveBuildingEdges,
+    );
+  }
 
   SpatialState copyWith({
     bool? isLoading,
@@ -55,6 +132,13 @@ class SpatialState {
     List<FloorModel>? availableFloors,
     List<NodeModel>? availableNodes,
     List<EdgeModel>? availableEdges,
+    List<NodeModel>? buildingNodes,
+    List<EdgeModel>? buildingEdges,
+    SpatialGraph? buildingGraph,
+    bool clearBuildingGraph = false,
+    GraphValidationResult? graphValidation,
+    bool clearGraphValidation = false,
+    String? dataSource,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -77,6 +161,15 @@ class SpatialState {
       availableFloors: availableFloors ?? this.availableFloors,
       availableNodes: availableNodes ?? this.availableNodes,
       availableEdges: availableEdges ?? this.availableEdges,
+      buildingNodes: buildingNodes ?? this.buildingNodes,
+      buildingEdges: buildingEdges ?? this.buildingEdges,
+      buildingGraph: clearBuildingGraph
+          ? null
+          : (buildingGraph ?? this.buildingGraph),
+      graphValidation: clearGraphValidation
+          ? null
+          : (graphValidation ?? this.graphValidation),
+      dataSource: dataSource ?? this.dataSource,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -394,78 +487,254 @@ class SpatialController extends StateNotifier<SpatialState> {
     }
   }
 
-  static List<EdgeModel> _getEdgesForFloor(String floorId) {
-    final nodes = _getNodesForFloor(floorId);
-    if (nodes.length < 2) return const [];
+  static const BuildingGraphAssembler _assembler = BuildingGraphAssembler();
 
-    final edges = <EdgeModel>[];
-    // Create standard hallway linkages
-    for (int i = 0; i < nodes.length - 1; i++) {
-      final a = nodes[i];
-      final b = nodes[i + 1];
-      final dist = (a.x - b.x).abs() + (a.y - b.y).abs();
+  static void _addBidirectionalEdge(
+    List<EdgeModel> edges,
+    Set<String> seenPairs,
+    NodeModel a,
+    NodeModel b,
+  ) {
+    final forwardKey = '${a.id}->${b.id}';
+    final reverseKey = '${b.id}->${a.id}';
+    final dist = (a.x - b.x).abs() + (a.y - b.y).abs();
+    final effectiveDist = dist > 0 ? dist : 5.0;
+    final isAccessible = a.accessible && b.accessible;
+
+    if (seenPairs.add(forwardKey)) {
       edges.add(
         EdgeModel(
           id: 'edge-${a.id}-${b.id}',
           startNodeId: a.id,
           endNodeId: b.id,
-          distance: dist > 0 ? dist : 5.0,
+          distance: effectiveDist,
           bearing: 90.0,
-          accessible: a.accessible && b.accessible,
+          accessible: isAccessible,
           blocked: false,
         ),
       );
     }
+    if (seenPairs.add(reverseKey)) {
+      edges.add(
+        EdgeModel(
+          id: 'edge-${b.id}-${a.id}',
+          startNodeId: b.id,
+          endNodeId: a.id,
+          distance: effectiveDist,
+          bearing: 270.0,
+          accessible: isAccessible,
+          blocked: false,
+        ),
+      );
+    }
+  }
+
+  static List<EdgeModel> _getEdgesForFloor(String floorId) {
+    final nodes = _getNodesForFloor(floorId);
+    if (nodes.length < 2) return const [];
+
+    final edges = <EdgeModel>[];
+    final seenPairs = <String>{};
+
+    // Create bidirectional hallway linkages preserving directed edge semantics
+    for (int i = 0; i < nodes.length - 1; i++) {
+      _addBidirectionalEdge(edges, seenPairs, nodes[i], nodes[i + 1]);
+    }
+
+    // Add accessible corridor linkages so rooms/exits do not require routing through stairs
+    if (nodes.length == 7) {
+      // AB-1 floors: corridor-01 (1) <-> corridor-02 (3) <-> room (5) & exit (6)
+      _addBidirectionalEdge(edges, seenPairs, nodes[1], nodes[3]);
+      _addBidirectionalEdge(edges, seenPairs, nodes[3], nodes[5]);
+      _addBidirectionalEdge(edges, seenPairs, nodes[3], nodes[6]);
+    } else if (nodes.length == 6) {
+      // Generic floor template: corridor (1) <-> room (4) & exit (5)
+      _addBidirectionalEdge(edges, seenPairs, nodes[1], nodes[4]);
+      _addBidirectionalEdge(edges, seenPairs, nodes[1], nodes[5]);
+    }
+
     return edges;
   }
 
-  /// Initialize state with default mock dataset
+  static List<InterFloorConnector> _buildInterFloorConnectors(
+    List<FloorModel> floors,
+    Map<String, List<NodeModel>> nodesByFloor,
+  ) {
+    if (floors.length < 2) return const [];
+
+    final sorted = List<FloorModel>.from(floors)
+      ..sort((a, b) => a.floorNumber.compareTo(b.floorNumber));
+    final connectors = <InterFloorConnector>[];
+
+    for (var i = 0; i < sorted.length - 1; i++) {
+      final lower = sorted[i];
+      final upper = sorted[i + 1];
+      final lowerNodes = nodesByFloor[lower.id] ?? const <NodeModel>[];
+      final upperNodes = nodesByFloor[upper.id] ?? const <NodeModel>[];
+
+      final elevDist = (upper.elevation - lower.elevation).abs();
+      final effectiveElevDist = elevDist > 0 ? elevDist : 4.0;
+
+      final lowerElev = lowerNodes
+          .where((n) => n.category == 'elevator')
+          .firstOrNull;
+      final upperElev = upperNodes
+          .where((n) => n.category == 'elevator')
+          .firstOrNull;
+      if (lowerElev != null && upperElev != null) {
+        connectors.add(
+          InterFloorConnector(
+            id: 'conn-elev-${lower.id}-${upper.id}',
+            fromNodeId: lowerElev.id,
+            toNodeId: upperElev.id,
+            distance: effectiveElevDist,
+            bearing: 0.0,
+            viaType: 'elevator',
+            accessible: true,
+            bidirectional: true,
+            metadata: const {'connectorType': 'elevator'},
+          ),
+        );
+      }
+
+      final lowerStairs = lowerNodes
+          .where((n) => n.category == 'stairs')
+          .firstOrNull;
+      final upperStairs = upperNodes
+          .where((n) => n.category == 'stairs')
+          .firstOrNull;
+      if (lowerStairs != null && upperStairs != null) {
+        connectors.add(
+          InterFloorConnector(
+            id: 'conn-stairs-${lower.id}-${upper.id}',
+            fromNodeId: lowerStairs.id,
+            toNodeId: upperStairs.id,
+            distance: effectiveElevDist * 2.5,
+            bearing: 0.0,
+            viaType: 'stairs',
+            accessible: false,
+            bidirectional: true,
+            metadata: const {'connectorType': 'stairs'},
+          ),
+        );
+      }
+    }
+
+    return connectors;
+  }
+
+  BuildingGraphAssemblyResult _assembleBuiltInBuilding(
+    BuildingModel building,
+    List<FloorModel> floors,
+  ) {
+    final floorInputs = <FloorGraphInput>[];
+    final nodesByFloor = <String, List<NodeModel>>{};
+
+    for (final floor in floors) {
+      final fNodes = _getNodesForFloor(floor.id);
+      final fEdges = _getEdgesForFloor(floor.id);
+      nodesByFloor[floor.id] = fNodes;
+      floorInputs.add(
+        FloorGraphInput(floor: floor, nodes: fNodes, edges: fEdges),
+      );
+    }
+
+    final connectors = _buildInterFloorConnectors(floors, nodesByFloor);
+    return _assembler.assembleFromFloors(
+      building: building,
+      floorGraphs: floorInputs,
+      connectors: connectors,
+    );
+  }
+
+  /// Initialize state with building-wide dataset (fixture asset or built-in multi-floor fallback).
   Future<void> initialize() async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      // Attempt to load from bundled asset if available, fallback to built-in fixtures
+      // Attempt to load multi-floor building fixture from bundled asset if available.
       try {
-        final dataset = await JsonUtils.loadMockDatasetFromAsset();
-        state = state.copyWith(
-          isLoading: false,
-          selectedBuilding: dataset.building,
-          selectedFloor: dataset.floor,
-          availableFloors: _defaultAb1Floors,
-          availableNodes: dataset.nodes,
-          availableEdges: dataset.edges,
-          selectedCurrentLocation: dataset.nodes.isNotEmpty
-              ? dataset.nodes.first
-              : null,
-          selectedDestination: dataset.nodes.length > 1
-              ? dataset.nodes.last
-              : null,
+        final dataset = await JsonUtils.loadBuildingDatasetFromAsset();
+        loadFromDataset(
+          dataset,
+          dataSource: 'bundled_fixture:${JsonUtils.defaultMultiFloorAsset}',
         );
         return;
       } catch (_) {
-        // Fallback for tests or environments without asset bundle
+        // Fallback for unit tests or environments without Flutter asset bundle
       }
 
       final defaultBuilding = state.availableBuildings.first;
-      final defaultFloor = _defaultAb1Floors.first;
-      final floorNodes = _getNodesForFloor(defaultFloor.id);
-      final floorEdges = _getEdgesForFloor(defaultFloor.id);
+      final assembled = _assembleBuiltInBuilding(
+        defaultBuilding,
+        _defaultAb1Floors,
+      );
+      final defaultFloor = assembled.floors.first;
+      final floorNodes = assembled.nodesForFloor(defaultFloor.id);
+      final floorEdges = assembled.intraFloorEdgesForFloor(defaultFloor.id);
 
       state = state.copyWith(
         isLoading: false,
         selectedBuilding: defaultBuilding,
         selectedFloor: defaultFloor,
-        availableFloors: _defaultAb1Floors,
+        availableFloors: assembled.floors,
         availableNodes: floorNodes,
         availableEdges: floorEdges,
-        selectedCurrentLocation: floorNodes.first,
-        selectedDestination: floorNodes.last,
+        buildingNodes: assembled.allNodes,
+        buildingEdges: assembled.allEdges,
+        buildingGraph: assembled.graph,
+        graphValidation: assembled.validation,
+        dataSource: 'in_memory_fixture:${defaultBuilding.id}',
+        selectedCurrentLocation: floorNodes.isNotEmpty
+            ? floorNodes.first
+            : null,
+        selectedDestination: floorNodes.length > 1 ? floorNodes.last : null,
       );
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
   }
 
-  /// Select active building and update corresponding floor list
+  /// Loads a complete [IndoorDataset] (single-floor or multi-floor) into state
+  /// and assembles a building-wide [SpatialGraph].
+  void loadFromDataset(
+    IndoorDataset dataset, {
+    String dataSource = 'bundled_fixture',
+  }) {
+    final assembled = _assembler.assembleFromDataset(dataset);
+    final floors = assembled.floors;
+    final initialFloor = floors.any((f) => f.id == dataset.floor.id)
+        ? floors.firstWhere((f) => f.id == dataset.floor.id)
+        : (floors.isNotEmpty ? floors.first : dataset.floor);
+    final floorNodes = assembled.nodesForFloor(initialFloor.id);
+    final floorEdges = assembled.intraFloorEdgesForFloor(initialFloor.id);
+
+    final existingBuildings = state.availableBuildings;
+    final updatedBuildings =
+        existingBuildings.any((b) => b.id == dataset.building.id)
+            ? existingBuildings
+            : [dataset.building, ...existingBuildings];
+
+    state = state.copyWith(
+      isLoading: false,
+      selectedBuilding: dataset.building,
+      selectedFloor: initialFloor,
+      availableBuildings: updatedBuildings,
+      availableFloors: floors,
+      availableNodes: floorNodes,
+      availableEdges: floorEdges,
+      buildingNodes: assembled.allNodes,
+      buildingEdges: assembled.allEdges,
+      buildingGraph: assembled.graph,
+      graphValidation: assembled.validation,
+      dataSource: dataSource,
+      selectedCurrentLocation: floorNodes.isNotEmpty ? floorNodes.first : null,
+      selectedDestination: floorNodes.length > 1 ? floorNodes.last : null,
+      clearSelectedNode: true,
+      clearError: true,
+    );
+  }
+
+  /// Select active building, assemble its building-wide graph, and update floor list.
   void selectBuilding(BuildingModel? building) {
     if (building == null) {
       state = state.copyWith(
@@ -477,6 +746,11 @@ class SpatialController extends StateNotifier<SpatialState> {
         availableFloors: const [],
         availableNodes: const [],
         availableEdges: const [],
+        buildingNodes: const [],
+        buildingEdges: const [],
+        clearBuildingGraph: true,
+        clearGraphValidation: true,
+        dataSource: 'uninitialized',
       );
       return;
     }
@@ -512,20 +786,26 @@ class SpatialController extends StateNotifier<SpatialState> {
             ),
           ];
 
-    final initialFloor = floors.isNotEmpty ? floors.first : null;
+    final assembled = _assembleBuiltInBuilding(building, floors);
+    final initialFloor = assembled.floors.isNotEmpty ? assembled.floors.first : null;
     final initialNodes = initialFloor != null
-        ? _getNodesForFloor(initialFloor.id)
+        ? assembled.nodesForFloor(initialFloor.id)
         : <NodeModel>[];
     final initialEdges = initialFloor != null
-        ? _getEdgesForFloor(initialFloor.id)
+        ? assembled.intraFloorEdgesForFloor(initialFloor.id)
         : <EdgeModel>[];
 
     state = state.copyWith(
       selectedBuilding: building,
       selectedFloor: initialFloor,
-      availableFloors: floors,
+      availableFloors: assembled.floors,
       availableNodes: initialNodes,
       availableEdges: initialEdges,
+      buildingNodes: assembled.allNodes,
+      buildingEdges: assembled.allEdges,
+      buildingGraph: assembled.graph,
+      graphValidation: assembled.validation,
+      dataSource: 'in_memory_fixture:${building.id}',
       selectedCurrentLocation: initialNodes.isNotEmpty
           ? initialNodes.first
           : null,
@@ -535,7 +815,7 @@ class SpatialController extends StateNotifier<SpatialState> {
     );
   }
 
-  /// Select active floor and filter or load corresponding nodes and edges
+  /// Select active floor and update active floor view while preserving building-wide graph.
   void selectFloor(FloorModel? floor) {
     if (floor == null) {
       state = state.copyWith(
@@ -549,17 +829,32 @@ class SpatialController extends StateNotifier<SpatialState> {
       return;
     }
 
-    final floorNodes = _getNodesForFloor(floor.id);
-    final floorEdges = _getEdgesForFloor(floor.id);
+    final hasFloorInBuilding = state.buildingNodes.any(
+      (n) => n.floorId == floor.id,
+    );
+    final floorNodes = hasFloorInBuilding
+        ? state.nodesForFloor(floor.id)
+        : _getNodesForFloor(floor.id);
+    final floorEdges = hasFloorInBuilding
+        ? state.intraFloorEdgesForFloor(floor.id)
+        : _getEdgesForFloor(floor.id);
 
-    // If current selections are on another floor, update them to this floor's nodes
-    final currentLoc = state.selectedCurrentLocation?.floorId == floor.id
-        ? state.selectedCurrentLocation
-        : (floorNodes.isNotEmpty ? floorNodes.first : null);
+    // Preserve cross-floor start/destination selections if they still belong
+    // to the active building; otherwise default to nodes on this floor.
+    final buildingNodeIds = state.effectiveBuildingNodes.map((n) => n.id).toSet();
+    final currentLoc =
+        state.selectedCurrentLocation != null &&
+                (state.selectedCurrentLocation!.floorId == floor.id ||
+                    buildingNodeIds.contains(state.selectedCurrentLocation!.id))
+            ? state.selectedCurrentLocation
+            : (floorNodes.isNotEmpty ? floorNodes.first : null);
 
-    final dest = state.selectedDestination?.floorId == floor.id
-        ? state.selectedDestination
-        : (floorNodes.length > 1 ? floorNodes.last : null);
+    final dest =
+        state.selectedDestination != null &&
+                (state.selectedDestination!.floorId == floor.id ||
+                    buildingNodeIds.contains(state.selectedDestination!.id))
+            ? state.selectedDestination
+            : (floorNodes.length > 1 ? floorNodes.last : null);
 
     state = state.copyWith(
       selectedFloor: floor,
@@ -572,23 +867,98 @@ class SpatialController extends StateNotifier<SpatialState> {
     );
   }
 
-  /// Sets loaded active graph elements directly (e.g. from version rollback or snapshot publication)
+  /// Sets loaded active graph elements directly (e.g. from version rollback or snapshot publication).
+  /// Assembles a building-wide [SpatialGraph] while remaining compatible with single-floor inputs.
   void setActiveGraph({
     BuildingModel? building,
     FloorModel? floor,
+    List<FloorModel>? floors,
     List<NodeModel>? nodes,
     List<EdgeModel>? edges,
+    String dataSource = 'explicit_state',
   }) {
+    final targetBuilding = building ?? state.selectedBuilding;
+    final resolvedNodes = nodes ?? state.effectiveBuildingNodes;
+    final resolvedEdges = edges ?? state.effectiveBuildingEdges;
+    final resolvedFloors = floors ??
+        (floor != null ? <FloorModel>[floor] : state.availableFloors);
+
+    SpatialGraph? assembledGraph;
+    GraphValidationResult? validation;
+
+    if (targetBuilding != null) {
+      try {
+        final assembled = _assembler.assemble(
+          BuildingGraphInput(
+            building: targetBuilding,
+            floors: resolvedFloors,
+            nodes: resolvedNodes,
+            edges: resolvedEdges,
+          ),
+          validate: false,
+          strictFloorValidation: floors != null && floors.isNotEmpty,
+          strictConnectorValidation: false,
+        );
+        assembledGraph = assembled.graph;
+        validation = assembled.validation;
+      } catch (_) {
+        assembledGraph = null;
+        validation = null;
+      }
+    } else if (resolvedNodes.isNotEmpty || resolvedEdges.isNotEmpty) {
+      try {
+        assembledGraph = SpatialGraph.fromNodesAndEdges(
+          resolvedNodes,
+          resolvedEdges,
+        );
+        validation = assembledGraph.validate();
+      } catch (_) {
+        assembledGraph = null;
+        validation = null;
+      }
+    }
+
+    final activeFloor = floor ??
+        (floors != null && floors.isNotEmpty
+            ? floors.first
+            : state.selectedFloor);
+
+    final shouldFilterByFloor =
+        floors != null && floors.length > 1 && activeFloor != null;
+    final activeNodes = shouldFilterByFloor
+        ? List<NodeModel>.unmodifiable(
+            resolvedNodes.where((n) => n.floorId == activeFloor.id),
+          )
+        : resolvedNodes;
+    final activeNodeIds = activeNodes.map((n) => n.id).toSet();
+    final activeEdges = shouldFilterByFloor
+        ? List<EdgeModel>.unmodifiable(
+            resolvedEdges.where(
+              (e) =>
+                  activeNodeIds.contains(e.startNodeId) &&
+                  activeNodeIds.contains(e.endNodeId),
+            ),
+          )
+        : resolvedEdges;
+
     state = state.copyWith(
-      selectedBuilding: building ?? state.selectedBuilding,
-      selectedFloor: floor ?? state.selectedFloor,
-      availableNodes: nodes ?? state.availableNodes,
-      availableEdges: edges ?? state.availableEdges,
-      selectedCurrentLocation: (nodes != null && nodes.isNotEmpty)
-          ? nodes.first
+      selectedBuilding: targetBuilding,
+      selectedFloor: activeFloor,
+      availableFloors: resolvedFloors,
+      availableNodes: activeNodes,
+      availableEdges: activeEdges,
+      buildingNodes: resolvedNodes,
+      buildingEdges: resolvedEdges,
+      buildingGraph: assembledGraph,
+      clearBuildingGraph: assembledGraph == null,
+      graphValidation: validation,
+      clearGraphValidation: validation == null,
+      dataSource: dataSource,
+      selectedCurrentLocation: (activeNodes.isNotEmpty)
+          ? activeNodes.first
           : state.selectedCurrentLocation,
-      selectedDestination: (nodes != null && nodes.length > 1)
-          ? nodes.last
+      selectedDestination: (activeNodes.length > 1)
+          ? activeNodes.last
           : state.selectedDestination,
       clearSelectedNode: true,
       clearError: true,
@@ -608,13 +978,14 @@ class SpatialController extends StateNotifier<SpatialState> {
     );
   }
 
-  /// Set user's current location by node ID
+  /// Set user's current location by node ID (searches active floor, then building-wide).
   void setCurrentLocationById(String? nodeId) {
     if (nodeId == null) {
       setCurrentLocation(null);
       return;
     }
-    final match = state.availableNodes.where((n) => n.id == nodeId).firstOrNull;
+    final match = state.availableNodes.where((n) => n.id == nodeId).firstOrNull ??
+        state.buildingNodes.where((n) => n.id == nodeId).firstOrNull;
     if (match != null) {
       setCurrentLocation(match);
     }
@@ -628,13 +999,14 @@ class SpatialController extends StateNotifier<SpatialState> {
     );
   }
 
-  /// Set destination by node ID
+  /// Set destination by node ID (searches active floor, then building-wide).
   void setDestinationById(String? nodeId) {
     if (nodeId == null) {
       setDestination(null);
       return;
     }
-    final match = state.availableNodes.where((n) => n.id == nodeId).firstOrNull;
+    final match = state.availableNodes.where((n) => n.id == nodeId).firstOrNull ??
+        state.buildingNodes.where((n) => n.id == nodeId).firstOrNull;
     if (match != null) {
       setDestination(match);
     }
@@ -663,6 +1035,11 @@ class SpatialController extends StateNotifier<SpatialState> {
       availableFloors: const [],
       availableNodes: const [],
       availableEdges: const [],
+      buildingNodes: const [],
+      buildingEdges: const [],
+      clearBuildingGraph: true,
+      clearGraphValidation: true,
+      dataSource: 'uninitialized',
       clearError: true,
       isLoading: false,
     );

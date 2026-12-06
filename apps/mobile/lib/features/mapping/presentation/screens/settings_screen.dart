@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/constants/app_spacing.dart';
+import '../../../../core/state/navigation_preferences_state.dart';
 import '../../../../core/state/spatial_state.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
@@ -21,7 +22,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _offlineCaching = true;
   bool _hapticFeedback = true;
-  bool _preferAccessibleRoutes = false;
   bool _highContrastGrid = false;
 
   void _resetSpatialState() {
@@ -38,6 +38,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final spatialState = ref.watch(spatialStateProvider);
+    final navPrefs = ref.watch(navigationPreferencesProvider);
+    final navPrefsNotifier = ref.read(navigationPreferencesProvider.notifier);
 
     return AppScaffold(
       title: 'Settings',
@@ -82,12 +84,42 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   SwitchListTile(
                     title: const Text('Prefer Accessible Routes'),
                     subtitle: const Text(
-                      'Avoid stairs; favor elevators and ramps',
+                      'Use barrier-free accessible paths and elevators',
                     ),
-                    value: _preferAccessibleRoutes,
+                    value: navPrefs.accessible,
+                    activeThumbColor: AppColors.primary,
+                    onChanged: (val) => navPrefsNotifier.setAccessible(val),
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    title: const Text('Avoid Stairs'),
+                    subtitle: const Text(
+                      'Exclude staircases; favor elevators and ramps',
+                    ),
+                    value: navPrefs.avoidStairs,
+                    activeThumbColor: AppColors.primary,
+                    onChanged: (val) => navPrefsNotifier.setAvoidStairs(val),
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    title: const Text('Avoid Blocked Edges'),
+                    subtitle: const Text(
+                      'Detour around blocked passages and closed corridors',
+                    ),
+                    value: navPrefs.avoidBlockedEdges,
                     activeThumbColor: AppColors.primary,
                     onChanged: (val) =>
-                        setState(() => _preferAccessibleRoutes = val),
+                        navPrefsNotifier.setAvoidBlockedEdges(val),
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    title: const Text('Emergency Exit Mode'),
+                    subtitle: const Text(
+                      'Route to nearest designated emergency exit',
+                    ),
+                    value: navPrefs.emergencyMode,
+                    activeThumbColor: AppColors.primary,
+                    onChanged: (val) => navPrefsNotifier.setEmergencyMode(val),
                   ),
                   const Divider(height: 1),
                   SwitchListTile(
