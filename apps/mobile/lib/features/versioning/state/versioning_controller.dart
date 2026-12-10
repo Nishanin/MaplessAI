@@ -6,6 +6,7 @@ import '../../../../core/models/node_model.dart';
 import '../../../../core/models/semantic_metadata_model.dart';
 import '../../../../core/state/spatial_state.dart';
 import '../../mapping/state/mapping_controller.dart';
+import '../../navigation/state/navigation_controller.dart';
 import '../domain/version_diff_model.dart';
 import '../domain/version_snapshot.dart';
 import '../services/versioning_service.dart';
@@ -125,7 +126,7 @@ class VersioningController extends StateNotifier<VersioningState> {
 
         state = state.copyWith(
           isLoading: false,
-          statusMessage: 'Rolled back to v',
+          statusMessage: 'Rolled back to v$targetVersion',
         );
         return true;
       }
@@ -139,7 +140,7 @@ class VersioningController extends StateNotifier<VersioningState> {
         await fetchHistory(buildingId);
         state = state.copyWith(
           isLoading: false,
-          statusMessage: 'Rolled back to v',
+          statusMessage: 'Rolled back to v$targetVersion',
         );
         return true;
       }
@@ -216,6 +217,9 @@ class VersioningController extends StateNotifier<VersioningState> {
           edges: edges,
           metadata: meta,
         );
+
+    // Clear stale routes, endpoints, and live tracking progress on rollback
+    ref.read(navigationProvider.notifier).clearRoute();
   }
 
   Future<VersionDiffModel?> compare(

@@ -21,7 +21,7 @@ class HttpSlmQueryService implements ISlmQueryService {
 
   HttpSlmQueryService({ApiClient? apiClient, String? baseUrl})
     : _apiClient = apiClient ?? ApiClient(),
-      _baseUrl = baseUrl ?? ApiConstants.localhostBaseUrl;
+      _baseUrl = baseUrl ?? ApiConstants.defaultBaseUrl;
 
   @override
   Future<AiResponseModel> processQuery(

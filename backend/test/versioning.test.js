@@ -435,5 +435,57 @@ describe('Map Versioning Feature Suite (Owner: Piyush)', () => {
       expect(res.statusCode).toBe(404);
       expect(res.body.error.code).toBe('VERSION_NOT_FOUND');
     });
+
+    it('POST /snapshots accepts graphSnapshot payload, preserves nodes/edges in diff, and restores on rollback', async () => {
+      const bld = 'bld-graph-snapshot-alias';
+
+      const snap1Res = await request(app)
+        .post(`/api/v1/versioning/buildings/${bld}/snapshots`)
+        .send({
+          graphSnapshot: {
+            nodes: [{ id: 'n1', floorId: 'f1', name: 'Entrance', x: 0, y: 0, category: 'entrance', accessible: true }],
+            edges: []
+          },
+          changeSummary: 'Initial entrance',
+          createdBy: 'qa-tester'
+        });
+
+      expect(snap1Res.statusCode).toBe(201);
+      expect(snap1Res.body.version.graphSnapshot.nodes).toHaveLength(1);
+
+      const snap2Res = await request(app)
+        .post(`/api/v1/versioning/buildings/${bld}/snapshots`)
+        .send({
+          graphSnapshot: {
+            nodes: [
+              { id: 'n1', floorId: 'f1', name: 'Entrance', x: 0, y: 0, category: 'entrance', accessible: true },
+              { id: 'n2', floorId: 'f1', name: 'Lab 101', x: 10, y: 0, category: 'room', accessible: true }
+            ],
+            edges: [{ id: 'e1', startNodeId: 'n1', endNodeId: 'n2', distance: 10, bearing: 90, accessible: true }]
+          },
+          changeSummary: 'Added Lab 101',
+          createdBy: 'qa-tester'
+        });
+
+      expect(snap2Res.statusCode).toBe(201);
+      expect(snap2Res.body.version.graphSnapshot.nodes).toHaveLength(2);
+      expect(snap2Res.body.version.graphSnapshot.edges).toHaveLength(1);
+
+      const diffRes = await request(app)
+        .post(`/api/v1/versioning/buildings/${bld}/compare`)
+        .send({ baseVersion: 1, targetVersion: 2 });
+
+      expect(diffRes.statusCode).toBe(200);
+      expect(diffRes.body.diff.nodesAdded.map(n => n.id)).toEqual(['n2']);
+      expect(diffRes.body.diff.edgesAdded.map(e => e.id)).toEqual(['e1']);
+
+      const rollbackRes = await request(app)
+        .post(`/api/v1/versioning/buildings/${bld}/rollback`)
+        .send({ targetVersion: 1, restoredBy: 'qa-tester' });
+
+      expect(rollbackRes.statusCode).toBe(200);
+      expect(rollbackRes.body.newVersion.graphSnapshot.nodes.map(n => n.id)).toEqual(['n1']);
+      expect(rollbackRes.body.newVersion.graphSnapshot.edges).toEqual([]);
+    });
   });
 });

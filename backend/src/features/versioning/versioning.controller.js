@@ -22,7 +22,7 @@ class VersioningController {
   async createSnapshot(req, res, next) {
     try {
       const { buildingId } = req.params;
-      const { snapshotData, changeSummary, createdBy, versionTag } = req.body;
+      const { snapshotData, graphSnapshot, changeSummary, createdBy, versionTag } = req.body;
 
       if (!changeSummary || !createdBy) {
         return res.status(400).json({
@@ -33,9 +33,11 @@ class VersioningController {
         });
       }
 
+      const resolvedSnapshot = snapshotData || graphSnapshot;
+
       const version = await this.service.createVersion(
         buildingId,
-        snapshotData,
+        resolvedSnapshot,
         changeSummary,
         createdBy,
         { versionTag }

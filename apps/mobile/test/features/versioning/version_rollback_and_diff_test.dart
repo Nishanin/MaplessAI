@@ -7,6 +7,7 @@ import 'package:mapless_ai/core/models/node_model.dart';
 import 'package:mapless_ai/core/networking/api_client.dart';
 import 'package:mapless_ai/core/state/spatial_state.dart';
 import 'package:mapless_ai/features/mapping/state/mapping_controller.dart';
+import 'package:mapless_ai/features/navigation/state/navigation_controller.dart';
 import 'package:mapless_ai/features/versioning/domain/version_diff_model.dart';
 import 'package:mapless_ai/features/versioning/presentation/widgets/version_diff_dialog.dart';
 import 'package:mapless_ai/features/versioning/services/versioning_service.dart';
@@ -322,6 +323,14 @@ void main() {
             .read(mappingProvider.notifier)
             .updateMapState(nodes: [temporaryNode], edges: []);
 
+        // Seed stale navigation state before rollback
+        container
+            .read(navigationProvider.notifier)
+            .setStartNode('node-temporary-v2');
+        container
+            .read(navigationProvider.notifier)
+            .setDestinationNode('node-temporary-v2');
+
         final versioningController = container.read(
           versioningProvider.notifier,
         );
@@ -334,6 +343,16 @@ void main() {
         );
 
         expect(success, isTrue);
+        expect(
+          container.read(versioningProvider).statusMessage,
+          equals('Rolled back to v1'),
+        );
+
+        // Verify stale navigation state is cleared on rollback
+        final activeNavState = container.read(navigationProvider);
+        expect(activeNavState.selectedStartNodeId, isNull);
+        expect(activeNavState.selectedDestinationNodeId, isNull);
+        expect(activeNavState.currentRoute, isNull);
 
         // Verify active SpatialState refreshed with restored v1 nodes
         final activeSpatialState = container.read(spatialStateProvider);

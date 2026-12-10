@@ -113,6 +113,30 @@ void main() {
     );
 
     test(
+      '1b. HttpSlmQueryService defaults to ApiConstants.defaultBaseUrl (10.0.2.2:3000 for Android emulator)',
+      () async {
+        mockApiClient.responseToReturn = {
+          'intent': 'FALLBACK',
+          'entities': <Map<String, dynamic>>[],
+          'constraints': <String, dynamic>{},
+          'targetNodeId': null,
+          'confidence': 0.0,
+          'responseMessage': 'Fallback',
+          'navigationRequest': null,
+        };
+        final defaultService = HttpSlmQueryService(apiClient: mockApiClient);
+        await defaultService.processQuery(
+          const AiQueryModel(text: 'Hello', buildingId: 'vit-ce'),
+          knowledgeGraph,
+        );
+        expect(
+          mockApiClient.lastPostUrl,
+          equals('http://10.0.2.2:3000/api/v1/ai/query'),
+        );
+      },
+    );
+
+    test(
       '2. Strictly preserves routing boundary — AI service does NOT compute routes',
       () async {
         mockApiClient.responseToReturn = {
