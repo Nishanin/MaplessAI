@@ -6,15 +6,22 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
+    "migrate": "node src/config/migrate.js",
     "test": "jest --detectOpenHandles --runInBand",
     "evaluate:semantic": "node src/features/ai/semantic_evaluator.js"
   },
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
+    "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "jest": "^29.7.0",

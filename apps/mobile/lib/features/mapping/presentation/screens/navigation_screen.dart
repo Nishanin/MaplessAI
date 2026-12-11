@@ -21,6 +21,8 @@ import '../widgets/indoor_canvas.dart';
 
 /// Navigation & Route Screen
 /// Owner: Nishant (Presentation layer), Pratik (Phase 2.2 building-wide graph wiring)
+enum _MapSelectionTarget { start, destination }
+
 class NavigationScreen extends ConsumerStatefulWidget {
   const NavigationScreen({super.key});
 
@@ -34,6 +36,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   String? _destNodeId;
   String? _viewedFloorId;
   String? _activeBuildingId;
+  _MapSelectionTarget _selectionTarget = _MapSelectionTarget.destination;
+  bool _explicitlyCancelled = false;
 
   ProviderSubscription<SensorState>? _sensorSub;
   ProviderSubscription<WalkthroughState>? _walkthroughSub;
@@ -202,6 +206,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       _startNodeId = null;
       _destNodeId = null;
       _viewedFloorId = null;
+      _explicitlyCancelled = false;
     }
 
     if (_startNodeId == null || !nodeIds.contains(_startNodeId)) {
@@ -257,6 +262,68 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       return spatialState.effectiveBuildingNodes;
     }
     return mappingState.nodes;
+  }
+
+  void _selectStartNode(
+    NodeModel node,
+    NavigationController navNotifier, {
+    bool switchFloor = false,
+  }) {
+    if (node.id == _destNodeId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Start and destination cannot be the same location.'),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _startNodeId = node.id;
+      _explicitlyCancelled = false;
+      if (switchFloor) {
+        _viewedFloorId = node.floorId;
+      }
+      if (_destNodeId == null) {
+        _selectionTarget = _MapSelectionTarget.destination;
+      }
+    });
+    navNotifier.setStartNode(node.id);
+    ref.read(spatialStateProvider.notifier).setCurrentLocationById(node.id);
+  }
+
+  void _selectDestNode(
+    NodeModel node,
+    NavigationController navNotifier, {
+    bool switchFloor = false,
+  }) {
+    if (node.id == _startNodeId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Start and destination cannot be the same location.'),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _destNodeId = node.id;
+      _explicitlyCancelled = false;
+      if (switchFloor) {
+        _viewedFloorId = node.floorId;
+      }
+    });
+    navNotifier.setDestinationNode(node.id);
+    ref.read(spatialStateProvider.notifier).setDestinationById(node.id);
+  }
+
+  void _handleCanvasNodeTap(
+    NodeModel node,
+    NavigationController navNotifier,
+  ) {
+    if (_selectionTarget == _MapSelectionTarget.start) {
+      _selectStartNode(node, navNotifier);
+    } else {
+      _selectDestNode(node, navNotifier);
+    }
   }
 
   List<EdgeModel> _resolveAllEdges(
@@ -771,20 +838,16 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                             );
                           }).toList(),
                           onChanged: (val) {
-                            setState(() {
-                              _startNodeId = val;
-                              final picked = allNodes
-                                  .where((n) => n.id == val)
-                                  .firstOrNull;
-                              if (picked != null) {
-                                _viewedFloorId = picked.floorId;
-                              }
-                            });
-                            if (val != null) {
-                              navNotifier.setStartNode(val);
-                              ref
-                                  .read(spatialStateProvider.notifier)
-                                  .setCurrentLocationById(val);
+                            if (val == null) return;
+                            final picked = allNodes
+                                .where((n) => n.id == val)
+                                .firstOrNull;
+                            if (picked != null) {
+                              _selectStartNode(
+                                picked,
+                                navNotifier,
+                                switchFloor: true,
+                              );
                             }
                           },
                         ),
@@ -818,12 +881,16 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                             );
                           }).toList(),
                           onChanged: (val) {
-                            setState(() => _destNodeId = val);
-                            if (val != null) {
-                              navNotifier.setDestinationNode(val);
-                              ref
-                                  .read(spatialStateProvider.notifier)
-                                  .setDestinationById(val);
+                            if (val == null) return;
+                            final picked = allNodes
+                                .where((n) => n.id == val)
+                                .firstOrNull;
+                            if (picked != null) {
+                              _selectDestNode(
+                                picked,
+                                navNotifier,
+                                switchFloor: false,
+                              );
                             }
                           },
                         ),
@@ -926,6 +993,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                       onPressed: navState.isLoading
                           ? null
                           : () {
+                              setState(() => _explicitlyCancelled = false);
                               navNotifier.calculateRouteFromBuilding(
                                 buildingGraph: authoritativeGraph,
                                 buildingId: buildingId,
@@ -1004,33 +1072,83 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
               ),
             ),
 
-          // Floor-filtered 2D Map Preview with active route segment highlight
+          // Floor-filtered 2D Map Preview with active route segment highlight & tap-to-select
           Expanded(
             flex: 3,
-            child: Builder(
-              builder: (context) {
-                final progressNodeId = activeRoute != null
-                    ? navState.activeProgressNodeId
-                    : effectiveStartId;
-                final progressNode =
-                    progressNodeId != null ? nodeById[progressNodeId] : startNode;
-                return IndoorCanvas(
-                  nodes: canvasNodes,
-                  edges: canvasEdges,
-                  selectedNodeId:
-                      routeEndNode?.floorId == effectiveViewedFloorId
-                          ? routeEndNodeId
-                          : null,
-                  visitorNodeId:
-                      progressNode?.floorId == effectiveViewedFloorId
-                          ? progressNodeId
-                          : null,
-                  visitorHeading: navState.isLiveTrackingEnabled
-                      ? navState.latestPosition?.headingDegrees
-                      : null,
-                  highlightedPathNodeIds: activeRoute?.pathNodeIds ?? const [],
-                );
-              },
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'Tap map:',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            label: const Text('Set Start', style: TextStyle(fontSize: 11)),
+                            selected: _selectionTarget == _MapSelectionTarget.start,
+                            onSelected: (_) => setState(
+                              () => _selectionTarget = _MapSelectionTarget.start,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            label: const Text('Set Destination', style: TextStyle(fontSize: 11)),
+                            selected: _selectionTarget == _MapSelectionTarget.destination,
+                            onSelected: (_) => setState(
+                              () => _selectionTarget = _MapSelectionTarget.destination,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Builder(
+                    builder: (context) {
+                      final progressNodeId = activeRoute != null
+                          ? navState.activeProgressNodeId
+                          : effectiveStartId;
+                      final progressNode =
+                          progressNodeId != null ? nodeById[progressNodeId] : startNode;
+                      return IndoorCanvas(
+                        nodes: canvasNodes,
+                        edges: canvasEdges,
+                        selectedNodeId:
+                            routeEndNode?.floorId == effectiveViewedFloorId
+                                ? routeEndNodeId
+                                : null,
+                        visitorNodeId:
+                            progressNode?.floorId == effectiveViewedFloorId
+                                ? progressNodeId
+                                : null,
+                        visitorHeading: navState.isLiveTrackingEnabled
+                            ? navState.latestPosition?.headingDegrees
+                            : null,
+                        highlightedPathNodeIds: activeRoute?.pathNodeIds ?? const [],
+                        onNodeTapped: (node) =>
+                            _handleCanvasNodeTap(node, navNotifier),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
           ),
 
@@ -1165,7 +1283,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                                         tapTargetSize:
                                             MaterialTapTargetSize.shrinkWrap,
                                       ),
-                                      onPressed: navNotifier.cancelNavigation,
+                                      onPressed: () {
+                                        setState(() => _explicitlyCancelled = true);
+                                        navNotifier.cancelNavigation();
+                                      },
                                       child: const Text(
                                         'Cancel',
                                         style: TextStyle(fontSize: 11),
@@ -1582,8 +1703,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                 ),
               ),
             )
-          else if (navState.lifecycleStatus ==
-              NavigationLifecycleStatus.cancelled)
+          else if (_explicitlyCancelled &&
+              navState.lifecycleStatus == NavigationLifecycleStatus.cancelled)
             const _LifecycleStatusCard(
               title: 'Navigation cancelled',
               subtitle: 'Select start and destination or tap Find Route to restart.',
@@ -1591,9 +1712,21 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
               color: AppColors.error,
             )
           else
-            const _LifecycleStatusCard(
-              title: 'Ready to navigate',
-              subtitle: 'Choose locations above and tap Find Route.',
+            _LifecycleStatusCard(
+              title: effectiveStartId == null && effectiveDestId == null
+                  ? 'Select start and destination'
+                  : effectiveStartId == null
+                      ? 'Select a start location'
+                      : effectiveDestId == null
+                          ? 'Select a destination'
+                          : 'Ready to navigate',
+              subtitle: effectiveStartId == null && effectiveDestId == null
+                  ? 'Select a start and destination to find a route.'
+                  : effectiveStartId == null
+                      ? 'Choose a start node from the dropdown or tap Set Start on the map.'
+                      : effectiveDestId == null
+                          ? 'Choose a destination from the dropdown or tap Set Destination on the map.'
+                          : 'Ready to navigate — tap Find Route.',
               icon: Icons.directions_outlined,
               color: AppColors.primary,
             ),

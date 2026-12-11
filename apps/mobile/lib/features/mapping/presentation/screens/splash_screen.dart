@@ -31,7 +31,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   void initState() {
     super.initState();
     if (widget.autoNavigate) {
-      _timer = Timer(widget.delay, () {
+      _timer = Timer(widget.delay, () async {
+        await ref.read(authProvider.notifier).checkAuthStatus();
         if (!mounted) return;
         final authState = ref.read(authProvider);
         if (authState.isAuthenticated) {

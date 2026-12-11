@@ -1,9 +1,12 @@
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/building_model.dart';
 import '../../../core/models/edge_model.dart';
 import '../../../core/models/floor_model.dart';
 import '../../../core/models/node_model.dart';
 import '../../../core/models/semantic_metadata_model.dart';
+import '../../../core/state/auth_state.dart';
 import '../../../core/state/spatial_state.dart';
 import '../domain/creator_mapping_repository.dart';
 import '../domain/map_draft_model.dart';
@@ -665,14 +668,209 @@ class CreatorController extends StateNotifier<CreatorState> {
     return result;
   }
 
+  /// Unpublishes a published building map and revokes public visibility/QR.
+  Future<bool> unpublishBuilding(String buildingId) async {
+    state = state.copyWith(
+      operationStatus: CreatorOperationStatus.loading,
+      clearError: true,
+      clearSuccess: true,
+    );
+    try {
+      final updatedBuilding = await _repository.unpublishBuilding(buildingId);
+      final updatedDrafts = await _repository.getDrafts();
+      final updatedPublished = await _repository.getPublishedMaps();
+
+      final active = state.activeDraft;
+      final updatedActive = (active != null && active.building.id == buildingId)
+          ? active.copyWith(
+              building: updatedBuilding,
+              lifecycleState: MapLifecycleState.draft,
+            )
+          : active;
+
+      if (_ref != null) {
+        await _ref
+            .read(spatialStateProvider.notifier)
+            .loadBuildingsFromBackend(selectFirstIfEmpty: false);
+      }
+
+      state = state.copyWith(
+        operationStatus: CreatorOperationStatus.success,
+        activeDraft: updatedActive,
+        savedDrafts: updatedDrafts,
+        publishedMaps: updatedPublished,
+        successMessage: 'Map unpublished. Visitors can no longer access it.',
+        clearError: true,
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        operationStatus: CreatorOperationStatus.error,
+        errorMessage: 'Failed to unpublish map: $e',
+      );
+      return false;
+    }
+  }
+
+  /// Deletes a floor from a building and refreshes spatial state.
+  Future<bool> deleteFloor(String buildingId, String floorId) async {
+    state = state.copyWith(
+      operationStatus: CreatorOperationStatus.loading,
+      clearError: true,
+      clearSuccess: true,
+    );
+    try {
+      await _repository.deleteFloor(buildingId, floorId);
+      final updatedDrafts = await _repository.getDrafts();
+      final updatedPublished = await _repository.getPublishedMaps();
+
+      final active = state.activeDraft;
+      final clearActive =
+          active != null && active.building.id == buildingId && active.floor.id == floorId;
+
+      if (_ref != null) {
+        final spatial = _ref.read(spatialStateProvider);
+        final spatialNotifier = _ref.read(spatialStateProvider.notifier);
+        if (spatial.selectedBuilding?.id == buildingId) {
+          await spatialNotifier.selectBuildingAsync(spatial.selectedBuilding!);
+        }
+      }
+
+      state = state.copyWith(
+        operationStatus: CreatorOperationStatus.success,
+        clearActiveDraft: clearActive,
+        savedDrafts: updatedDrafts,
+        publishedMaps: updatedPublished,
+        successMessage: 'Floor deleted successfully.',
+        clearError: true,
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        operationStatus: CreatorOperationStatus.error,
+        errorMessage: 'Failed to delete floor: $e',
+      );
+      return false;
+    }
+  }
+
+  /// Archives/deletes a building and refreshes spatial state.
+  Future<bool> deleteBuilding(String buildingId) async {
+    state = state.copyWith(
+      operationStatus: CreatorOperationStatus.loading,
+      clearError: true,
+      clearSuccess: true,
+    );
+    try {
+      await _repository.deleteBuilding(buildingId);
+      final updatedDrafts = await _repository.getDrafts();
+      final updatedPublished = await _repository.getPublishedMaps();
+
+      final active = state.activeDraft;
+      final clearActive = active != null && active.building.id == buildingId;
+
+      if (_ref != null) {
+        await _ref
+            .read(spatialStateProvider.notifier)
+            .loadBuildingsFromBackend(selectFirstIfEmpty: true);
+      }
+
+      state = state.copyWith(
+        operationStatus: CreatorOperationStatus.success,
+        clearActiveDraft: clearActive,
+        savedDrafts: updatedDrafts,
+        publishedMaps: updatedPublished,
+        successMessage: 'Building deleted and archived safely.',
+        clearError: true,
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        operationStatus: CreatorOperationStatus.error,
+        errorMessage: 'Failed to delete building: $e',
+      );
+      return false;
+    }
+  }
+
+  /// Generates or retrieves a QR share link for a published building.
+  Future<BuildingQrInfo?> generateBuildingQr(
+    String buildingId, {
+    String? floorId,
+    bool regenerate = false,
+  }) async {
+    state = state.copyWith(
+      operationStatus: CreatorOperationStatus.loading,
+      clearError: true,
+    );
+    try {
+      final info = await _repository.generateBuildingQr(
+        buildingId,
+        floorId: floorId,
+        regenerate: regenerate,
+      );
+      if (_ref != null) {
+        await _ref
+            .read(spatialStateProvider.notifier)
+            .loadBuildingsFromBackend(selectFirstIfEmpty: false);
+      }
+      state = state.copyWith(
+        operationStatus: CreatorOperationStatus.success,
+        successMessage: regenerate ? 'QR code regenerated.' : 'QR code ready to share.',
+        clearError: true,
+      );
+      return info;
+    } catch (e) {
+      state = state.copyWith(
+        operationStatus: CreatorOperationStatus.error,
+        errorMessage: 'Failed to generate QR code: $e',
+      );
+      return null;
+    }
+  }
+
+  /// Revokes an active QR share link for a building.
+  Future<bool> revokeBuildingQr(String buildingId) async {
+    state = state.copyWith(
+      operationStatus: CreatorOperationStatus.loading,
+      clearError: true,
+    );
+    try {
+      await _repository.revokeBuildingQr(buildingId);
+      if (_ref != null) {
+        await _ref
+            .read(spatialStateProvider.notifier)
+            .loadBuildingsFromBackend(selectFirstIfEmpty: false);
+      }
+      state = state.copyWith(
+        operationStatus: CreatorOperationStatus.success,
+        successMessage: 'QR code revoked.',
+        clearError: true,
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        operationStatus: CreatorOperationStatus.error,
+        errorMessage: 'Failed to revoke QR code: $e',
+      );
+      return false;
+    }
+  }
+
   /// Clears transient messages
   void clearMessages() {
     state = state.copyWith(clearError: true, clearSuccess: true);
   }
 }
 
-/// Provider for toggling between production API repository and offline mock repository
-final creatorUseMockProvider = StateProvider<bool>((ref) => true);
+/// Provider for toggling between production API repository and offline mock repository.
+/// Defaults to false (live API) in application runtime, and true under `flutter test`.
+final creatorUseMockProvider = StateProvider<bool>((ref) {
+  if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
+    return true;
+  }
+  return false;
+});
 
 /// Repository provider resolving to ApiCreatorMappingRepository or MockCreatorMappingRepository
 final creatorMappingRepositoryProvider = Provider<ICreatorMappingRepository>((
@@ -682,7 +880,7 @@ final creatorMappingRepositoryProvider = Provider<ICreatorMappingRepository>((
   if (useMock) {
     return MockCreatorMappingRepository();
   }
-  return ApiCreatorMappingRepository();
+  return ApiCreatorMappingRepository(apiClient: ref.watch(apiClientProvider));
 });
 
 /// Global provider for Creator Mapping Controller

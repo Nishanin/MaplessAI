@@ -110,7 +110,9 @@ class SemanticGraphService {
     this._nodeList = [];
 
     const building = rawData.building || {};
-    const floor = rawData.floor || {};
+    const rawFloors = Array.isArray(rawData.floors) ? rawData.floors : [];
+    const floorById = new Map(rawFloors.filter((f) => f && f.id).map((f) => [f.id, f]));
+    const floor = rawData.floor || rawFloors[0] || {};
     const rawNodes = Array.isArray(rawData.nodes) ? rawData.nodes : [];
     const semanticMetadataList = Array.isArray(rawData.semanticMetadata)
       ? rawData.semanticMetadata
@@ -144,6 +146,7 @@ class SemanticGraphService {
 
     for (const node of rawNodes) {
       const sm = semanticMap.get(node.id);
+      const nodeFloor = floorById.get(node.floorId) || floor;
 
       const mergedCustomAttributes = {
         ...(node.metadata || {}),
@@ -155,9 +158,11 @@ class SemanticGraphService {
         name: node.name || '',
         category: node.category || '',
         accessible: typeof node.accessible === 'boolean' ? node.accessible : false,
-        floorId: node.floorId || floor.id || '',
-        floorNumber: typeof floor.floorNumber === 'number' ? floor.floorNumber : null,
-        floorName: floor.name || '',
+        floorId: node.floorId || nodeFloor.id || '',
+        floorNumber: typeof node.floorNumber === 'number'
+          ? node.floorNumber
+          : (typeof nodeFloor.floorNumber === 'number' ? nodeFloor.floorNumber : null),
+        floorName: node.floorName || nodeFloor.name || '',
         buildingId: floor.buildingId || building.id || '',
         buildingName: building.name || '',
         aliases: Object.freeze(sm && Array.isArray(sm.aliases) ? [...sm.aliases] : []),

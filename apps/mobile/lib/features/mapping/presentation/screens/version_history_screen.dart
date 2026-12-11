@@ -121,6 +121,55 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
     }
   }
 
+  Future<void> _confirmDelete(
+    BuildContext context,
+    VersionSnapshot item,
+    String buildingId,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete Version v${item.versionNumber}?'),
+        content: Text(
+          'This removes ${item.versionTag} from visible version history while keeping audit logs intact.\n\n'
+          'Summary: "${item.changeSummary}"',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Delete Version',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && context.mounted) {
+      final success = await ref
+          .read(versioningProvider.notifier)
+          .deleteVersion(buildingId, item.id);
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            success
+                ? 'Version v${item.versionNumber} removed from history.'
+                : 'Delete failed: ${ref.read(versioningProvider).errorMessage ?? "Unknown error"}',
+          ),
+          backgroundColor: success ? AppColors.success : AppColors.error,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final versionState = ref.watch(versioningProvider);
@@ -221,6 +270,9 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
                     itemCount: versionState.history.length,
                     itemBuilder: (context, index) {
                       final item = versionState.history[index];
+                      final isActiveVersion = index == 0;
+                      final canEditVersions =
+                          ref.watch(authProvider).user?.role.canCreateOrEditMaps == true;
                       return Card(
                         child: ListTile(
                           leading: CircleAvatar(
@@ -233,9 +285,35 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
                               ),
                             ),
                           ),
-                          title: Text(
-                            item.versionTag,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  item.versionTag,
+                                  style: const TextStyle(fontWeight: FontWeight.bold),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (isActiveVersion)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.success.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: const Text(
+                                    'ACTIVE',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.success,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                           subtitle: Text(
                             '${item.changeSummary}\nBy: ${item.createdBy}',
@@ -257,15 +335,35 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
                                   versionState.history,
                                 ),
                               ),
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.restore,
-                                  color: Colors.orange,
+                              if (canEditVersions) ...[
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.restore,
+                                    color: Colors.orange,
+                                  ),
+                                  tooltip: 'Rollback to this snapshot',
+                                  onPressed: () =>
+                                      _confirmRollback(context, item, buildingId),
                                 ),
-                                tooltip: 'Rollback to this snapshot',
-                                onPressed: () =>
-                                    _confirmRollback(context, item, buildingId),
-                              ),
+                                IconButton(
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    color: isActiveVersion
+                                        ? AppColors.textSecondary
+                                        : AppColors.error,
+                                  ),
+                                  tooltip: isActiveVersion
+                                      ? 'Active (latest) version cannot be deleted'
+                                      : 'Delete version',
+                                  onPressed: isActiveVersion
+                                      ? null
+                                      : () => _confirmDelete(
+                                            context,
+                                            item,
+                                            buildingId,
+                                          ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -275,35 +373,38 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.primary,
-        icon: const Icon(Icons.camera_alt, color: Colors.white),
-        label: const Text(
-          'Create Snapshot',
-          style: TextStyle(color: Colors.white),
-        ),
-        onPressed: () {
-          final author = ref.read(authProvider).user?.name ?? 'Creator';
-          final nodes = spatialState.availableNodes.isNotEmpty
-              ? spatialState.availableNodes
-              : mappingState.nodes;
-          final edges = spatialState.availableEdges.isNotEmpty
-              ? spatialState.availableEdges
-              : mappingState.edges;
+      floatingActionButton:
+          ref.watch(authProvider).user?.role.canCreateOrEditMaps == true
+              ? FloatingActionButton.extended(
+                  backgroundColor: AppColors.primary,
+                  icon: const Icon(Icons.camera_alt, color: Colors.white),
+                  label: const Text(
+                    'Create Snapshot',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  onPressed: () {
+                    final author = ref.read(authProvider).user?.name ?? 'Creator';
+                    final nodes = spatialState.availableNodes.isNotEmpty
+                        ? spatialState.availableNodes
+                        : mappingState.nodes;
+                    final edges = spatialState.availableEdges.isNotEmpty
+                        ? spatialState.availableEdges
+                        : mappingState.edges;
 
-          ref
-              .read(versioningProvider.notifier)
-              .createSnapshot(
-                buildingId,
-                {
-                  'nodes': nodes.map((n) => n.toJson()).toList(),
-                  'edges': edges.map((e) => e.toJson()).toList(),
-                },
-                'Manual snapshot from app',
-                author,
-              );
-        },
-      ),
+                    ref
+                        .read(versioningProvider.notifier)
+                        .createSnapshot(
+                          buildingId,
+                          {
+                            'nodes': nodes.map((n) => n.toJson()).toList(),
+                            'edges': edges.map((e) => e.toJson()).toList(),
+                          },
+                          'Manual snapshot from app',
+                          author,
+                        );
+                  },
+                )
+              : null,
     );
   }
 }

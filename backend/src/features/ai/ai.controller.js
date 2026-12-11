@@ -1,8 +1,12 @@
 const { validateContract } = require('../../utils/schema_validator');
+const db = require('../../config/database');
+const mappingRepo = require('../mapping/mapping.repository');
 const slmProviderModule = require('./slm_provider');
 const semanticGraphService = require('./semantic_graph.service');
 const graphQueryGeneratorService = require('./graph_query_generator.service');
 const navigationRequestService = require('./navigation_request.service');
+
+const SemanticGraphServiceClass = semanticGraphService.constructor;
 
 /**
  * AI & Semantic Knowledge Graph Controller (Owner: Surabhi)
@@ -54,6 +58,16 @@ function buildFallbackPayload(customMessage, customConfidence = 0.0, constraints
 }
 
 class AiController {
+  async getStatus(req, res, next) {
+    try {
+      const probe = req.query?.probe === 'true';
+      const status = await slmProviderModule.getProviderStatus({ probe });
+      return res.status(200).json(status);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async processQuery(req, res, next) {
     try {
       // ── 1. Input validation ─────────────────────────────────────────────
@@ -89,14 +103,64 @@ class AiController {
         });
       }
 
+      // ── 1c. Resolve building/floor graph context when DB is active ─────
+      let activeGraphService = semanticGraphService;
+      if (buildingId && buildingId !== 'vit-ce' && db.pool && !db.pool.ended) {
+        const pgGraph = await mappingRepo.getBuildingGraph(buildingId, req.user || null);
+        const requestedFloorId = userContext && typeof userContext.currentFloorId === 'string'
+          ? userContext.currentFloorId.trim()
+          : '';
+        if (requestedFloorId) {
+          const matchedFloor = pgGraph.floors.find((f) => f.id === requestedFloorId);
+          if (!matchedFloor) {
+            return res.status(404).json({
+              error: {
+                code: 'FLOOR_NOT_FOUND',
+                message: `Floor '${requestedFloorId}' does not belong to building '${buildingId}'.`
+              }
+            });
+          }
+          const floorNodes = pgGraph.nodes.filter((n) => n.floorId === requestedFloorId);
+          const floorNodeIds = new Set(floorNodes.map((n) => n.id));
+          const floorEdges = pgGraph.edges.filter(
+            (e) => floorNodeIds.has(e.startNodeId) && floorNodeIds.has(e.endNodeId)
+          );
+          activeGraphService = new SemanticGraphServiceClass({
+            building: pgGraph.building,
+            floor: matchedFloor,
+            floors: [matchedFloor],
+            nodes: floorNodes,
+            edges: floorEdges,
+            semanticMetadata: pgGraph.semanticMetadata
+          });
+        } else {
+          activeGraphService = new SemanticGraphServiceClass(pgGraph);
+        }
+      }
+
       // ── 2. Query extraction via SLM Provider (with error isolation) ─────
+      let provider;
       let rawExtraction;
       try {
-        const provider = slmProviderModule.getSlmProvider();
-        rawExtraction = await provider.generateStructuredQuery({ text, userContext });
+        provider = slmProviderModule.getSlmProvider();
+        rawExtraction = await provider.generateStructuredQuery({
+          text,
+          userContext,
+          graphService: activeGraphService
+        });
       } catch (providerErr) {
         const fallback = buildFallbackPayload('AI extraction service temporarily unavailable.', 0.0);
         return res.status(200).json(fallback);
+      }
+
+      if (provider && provider.isLiveProvider && provider.lastError) {
+        return res.status(provider.lastError.statusCode || 503).json({
+          error: {
+            code: provider.lastError.code || 'AI_PROVIDER_UNAVAILABLE',
+            message: provider.lastError.message || 'Configured AI provider is unavailable.',
+            provider: provider.providerName || 'live'
+          }
+        });
       }
 
       // ── 3. Strict Provider Output Validation ────────────────────────────
@@ -151,7 +215,7 @@ class AiController {
       if (Object.keys(graphQuery.filters).length > 0) {
         let resolution;
         try {
-          resolution = semanticGraphService.resolveCandidates(graphQuery.filters);
+          resolution = activeGraphService.resolveCandidates(graphQuery.filters);
         } catch (graphErr) {
           const fallback = buildFallbackPayload('Semantic graph candidate resolution failed.', 0.0);
           return res.status(200).json(fallback);

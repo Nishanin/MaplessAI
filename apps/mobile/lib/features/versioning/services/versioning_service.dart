@@ -35,7 +35,7 @@ class VersioningService implements IVersioningService {
 
   VersioningService({ApiClient? apiClient, String? baseUrl})
     : _apiClient = apiClient ?? ApiClient(),
-      _baseUrl = baseUrl ?? ApiConstants.localhostBaseUrl;
+      _baseUrl = baseUrl ?? (apiClient?.baseUrl ?? ApiConstants.defaultBaseUrl);
 
   @override
   Future<VersionSnapshot> createVersion(
@@ -151,6 +151,16 @@ class VersioningService implements IVersioningService {
   ) async {
     final map = await compareVersions(buildingId, baseVersion, targetVersion);
     return VersionDiffModel.fromJson(map);
+  }
+
+  /// Soft-deletes a non-active version from building history on the backend.
+  Future<Map<String, dynamic>> executeDeleteVersion(
+    String buildingId,
+    String versionId,
+  ) async {
+    final endpoint =
+        '$_baseUrl${ApiConstants.versioningPrefix}/buildings/$buildingId/versions/$versionId';
+    return _apiClient.delete(endpoint);
   }
 
   @override

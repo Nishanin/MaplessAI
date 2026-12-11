@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../features/mapping/services/visitor_map_repository.dart';
 import '../../features/navigation/domain/spatial_graph.dart';
 import '../../features/navigation/services/building_graph_assembler.dart';
+import '../errors/exceptions.dart';
 import '../models/building_model.dart';
 import '../models/edge_model.dart';
 import '../models/floor_model.dart';
@@ -54,6 +56,11 @@ class SpatialState {
   bool get hasBuildingGraph =>
       buildingGraph != null && buildingGraph!.isNotEmpty;
   bool get isMultiFloor => availableFloors.length > 1;
+  bool get isBackendSource => dataSource.startsWith('backend');
+  bool get isOfflineFixture =>
+      dataSource.startsWith('bundled_fixture') ||
+      dataSource.startsWith('in_memory_fixture');
+  bool get canRetry => errorMessage != null;
 
   List<NodeModel> get effectiveBuildingNodes =>
       buildingNodes.isNotEmpty ? buildingNodes : availableNodes;
@@ -177,11 +184,17 @@ class SpatialState {
 
 /// Controller managing application spatial selection state
 class SpatialController extends StateNotifier<SpatialState> {
-  SpatialController({SpatialState? initialState, bool autoInitialize = true})
-    : super(
-        initialState ??
-            const SpatialState(availableBuildings: _defaultBuildings),
-      ) {
+  final VisitorMapRepository? _visitorMapRepository;
+
+  SpatialController({
+    SpatialState? initialState,
+    bool autoInitialize = true,
+    VisitorMapRepository? visitorMapRepository,
+  })  : _visitorMapRepository = visitorMapRepository,
+        super(
+          initialState ??
+              const SpatialState(availableBuildings: _defaultBuildings),
+        ) {
     if (autoInitialize && initialState == null) {
       initialize();
     }
@@ -672,6 +685,7 @@ class SpatialController extends StateNotifier<SpatialState> {
       final floorNodes = assembled.nodesForFloor(defaultFloor.id);
       final floorEdges = assembled.intraFloorEdgesForFloor(defaultFloor.id);
 
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         selectedBuilding: defaultBuilding,
@@ -690,6 +704,7 @@ class SpatialController extends StateNotifier<SpatialState> {
         selectedDestination: floorNodes.length > 1 ? floorNodes.last : null,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
   }
@@ -1052,6 +1067,260 @@ class SpatialController extends StateNotifier<SpatialState> {
     }
   }
 
+  /// Fetches available buildings from the PostgreSQL backend API.
+  /// Does not silently substitute fixture data on failure.
+  Future<void> loadBuildingsFromBackend({bool selectFirstIfEmpty = true}) async {
+    final repo = _visitorMapRepository;
+    if (repo == null) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: 'Visitor map repository is not configured.',
+      );
+      return;
+    }
+
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final buildings = await repo.fetchBuildings();
+      if (buildings.isEmpty) {
+        state = state.copyWith(
+          isLoading: false,
+          availableBuildings: const [],
+          availableFloors: const [],
+          availableNodes: const [],
+          availableEdges: const [],
+          buildingNodes: const [],
+          buildingEdges: const [],
+          clearBuilding: true,
+          clearFloor: true,
+          clearCurrentLocation: true,
+          clearDestination: true,
+          clearSelectedNode: true,
+          clearBuildingGraph: true,
+          clearGraphValidation: true,
+          dataSource: 'backend:empty',
+          clearError: true,
+        );
+        return;
+      }
+
+      state = state.copyWith(
+        isLoading: false,
+        availableBuildings: buildings,
+        dataSource: 'backend:buildings',
+        clearError: true,
+      );
+
+      final currentStillExists = state.selectedBuilding != null &&
+          buildings.any((b) => b.id == state.selectedBuilding!.id);
+      if (selectFirstIfEmpty && (!currentStillExists || !state.isBackendSource)) {
+        await selectBuildingAsync(buildings.first);
+      }
+    } on AppException catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        dataSource: 'backend_error',
+        errorMessage: e.message,
+      );
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        dataSource: 'backend_error',
+        errorMessage: 'Failed to load buildings: $e',
+      );
+    }
+  }
+
+  /// Fetches the full building graph from PostgreSQL and assembles it via [BuildingGraphAssembler].
+  Future<void> selectBuildingAsync(BuildingModel building) async {
+    final repo = _visitorMapRepository;
+    if (repo == null) {
+      selectBuilding(building);
+      return;
+    }
+
+    state = state.copyWith(
+      isLoading: true,
+      selectedBuilding: building,
+      clearError: true,
+    );
+
+    try {
+      final graphData = await repo.fetchBuildingGraph(
+        building.id,
+        fallbackBuilding: building,
+      );
+      final normalizedEdges = ApiVisitorMapRepository.ensureBidirectionalEdges(
+        graphData.edges,
+      );
+      final assembled = _assembler.assemble(
+        BuildingGraphInput(
+          building: graphData.building,
+          floors: graphData.floors,
+          nodes: graphData.nodes,
+          edges: normalizedEdges,
+          semanticMetadata: graphData.semanticMetadata,
+        ),
+        validate: false,
+        strictFloorValidation: false,
+        strictConnectorValidation: false,
+      );
+
+      final initialFloor = assembled.floors.isNotEmpty ? assembled.floors.first : null;
+      final initialNodes = initialFloor != null
+          ? assembled.nodesForFloor(initialFloor.id)
+          : <NodeModel>[];
+      final initialEdges = initialFloor != null
+          ? assembled.intraFloorEdgesForFloor(initialFloor.id)
+          : <EdgeModel>[];
+
+      state = state.copyWith(
+        isLoading: false,
+        selectedBuilding: graphData.building,
+        selectedFloor: initialFloor,
+        availableFloors: assembled.floors,
+        availableNodes: initialNodes,
+        availableEdges: initialEdges,
+        buildingNodes: assembled.allNodes,
+        buildingEdges: assembled.allEdges,
+        buildingGraph: assembled.graph,
+        graphValidation: assembled.validation,
+        dataSource: 'backend:${graphData.building.id}',
+        selectedCurrentLocation: initialNodes.isNotEmpty ? initialNodes.first : null,
+        selectedDestination: initialNodes.length > 1 ? initialNodes.last : null,
+        clearFloor: initialFloor == null,
+        clearCurrentLocation: initialNodes.isEmpty,
+        clearDestination: initialNodes.length <= 1,
+        clearSelectedNode: true,
+        clearError: true,
+      );
+    } on AppException catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        dataSource: 'backend_error',
+        errorMessage: e.message,
+      );
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        dataSource: 'backend_error',
+        errorMessage: 'Failed to load building map: $e',
+      );
+    }
+  }
+
+  /// Resolves a scanned QR URL, deep link, or publicMapId against the backend
+  /// public map endpoint and loads the building + default floor into SpatialState.
+  Future<bool> loadPublicMap(String qrOrPublicId) async {
+    final publicMapId = ApiVisitorMapRepository.extractPublicMapId(qrOrPublicId);
+    if (publicMapId == null) {
+      state = state.copyWith(
+        isLoading: false,
+        dataSource: 'backend_error',
+        errorMessage: 'Invalid QR code or map link. Please scan a valid MapLess QR code.',
+      );
+      return false;
+    }
+
+    final repo = _visitorMapRepository;
+    if (repo == null) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: 'Visitor map repository is not configured.',
+      );
+      return false;
+    }
+
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final resolved = await repo.resolvePublicMap(publicMapId);
+      final normalizedEdges = ApiVisitorMapRepository.ensureBidirectionalEdges(
+        resolved.edges,
+      );
+      final assembled = _assembler.assemble(
+        BuildingGraphInput(
+          building: resolved.building,
+          floors: resolved.floors,
+          nodes: resolved.nodes,
+          edges: normalizedEdges,
+          semanticMetadata: resolved.semanticMetadata,
+        ),
+        validate: false,
+        strictFloorValidation: false,
+        strictConnectorValidation: false,
+      );
+
+      FloorModel? initialFloor;
+      if (resolved.defaultFloorId != null) {
+        for (final f in assembled.floors) {
+          if (f.id == resolved.defaultFloorId) {
+            initialFloor = f;
+            break;
+          }
+        }
+      }
+      initialFloor ??= assembled.floors.isNotEmpty ? assembled.floors.first : null;
+
+      final initialNodes = initialFloor != null
+          ? assembled.nodesForFloor(initialFloor.id)
+          : <NodeModel>[];
+      final initialEdges = initialFloor != null
+          ? assembled.intraFloorEdgesForFloor(initialFloor.id)
+          : <EdgeModel>[];
+
+      final updatedBuildings = [...state.availableBuildings];
+      final existingIdx = updatedBuildings.indexWhere((b) => b.id == resolved.building.id);
+      if (existingIdx >= 0) {
+        updatedBuildings[existingIdx] = resolved.building;
+      } else {
+        updatedBuildings.insert(0, resolved.building);
+      }
+
+      state = state.copyWith(
+        isLoading: false,
+        availableBuildings: updatedBuildings,
+        selectedBuilding: resolved.building,
+        selectedFloor: initialFloor,
+        availableFloors: assembled.floors,
+        availableNodes: initialNodes,
+        availableEdges: initialEdges,
+        buildingNodes: assembled.allNodes,
+        buildingEdges: assembled.allEdges,
+        buildingGraph: assembled.graph,
+        graphValidation: assembled.validation,
+        dataSource: 'backend:${resolved.building.id}',
+        selectedCurrentLocation: initialNodes.isNotEmpty ? initialNodes.first : null,
+        selectedDestination: initialNodes.length > 1 ? initialNodes.last : null,
+        clearFloor: initialFloor == null,
+        clearCurrentLocation: initialNodes.isEmpty,
+        clearDestination: initialNodes.length <= 1,
+        clearSelectedNode: true,
+        clearError: true,
+      );
+      return true;
+    } on AppException catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        dataSource: 'backend_error',
+        errorMessage: e.message,
+      );
+      return false;
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        dataSource: 'backend_error',
+        errorMessage: 'Failed to load shared map: $e',
+      );
+      return false;
+    }
+  }
+
+  /// Explicit offline/demo fixture fallback triggered by user action.
+  Future<void> loadFixtureFallback() async {
+    state = state.copyWith(availableBuildings: _defaultBuildings, clearError: true);
+    await initialize();
+  }
+
   /// Current state snapshot accessor
   SpatialState get currentState => state;
 }
@@ -1059,5 +1328,7 @@ class SpatialController extends StateNotifier<SpatialState> {
 /// Global Riverpod Provider for Spatial State
 final spatialStateProvider =
     StateNotifierProvider<SpatialController, SpatialState>((ref) {
-      return SpatialController();
+      return SpatialController(
+        visitorMapRepository: ref.watch(visitorMapRepositoryProvider),
+      );
     });

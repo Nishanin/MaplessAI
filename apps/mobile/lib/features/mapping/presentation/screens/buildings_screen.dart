@@ -1,11 +1,18 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/models/building_model.dart';
 import '../../../../core/routing/app_router.dart';
+import '../../../../core/state/auth_state.dart';
 import '../../../../core/state/spatial_state.dart';
+import '../../state/creator_controller.dart';
+import '../widgets/qr_share_sheet.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_status_chip.dart';
@@ -24,15 +31,127 @@ class _BuildingsScreenState extends ConsumerState<BuildingsScreen> {
   String _searchQuery = '';
 
   @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      final isFlutterTest = !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+      if (!isFlutterTest && mounted) {
+        final spatial = ref.read(spatialStateProvider);
+        if (!spatial.isBackendSource && !spatial.isLoading) {
+          ref.read(spatialStateProvider.notifier).loadBuildingsFromBackend(selectFirstIfEmpty: false);
+        }
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _selectAndOpen(BuildingModel building, String route) async {
+    final spatialNotifier = ref.read(spatialStateProvider.notifier);
+    final spatial = ref.read(spatialStateProvider);
+    if (spatial.isBackendSource) {
+      await spatialNotifier.selectBuildingAsync(building);
+    } else {
+      spatialNotifier.selectBuilding(building);
+    }
+    if (mounted) {
+      Navigator.pushNamed(context, route);
+    }
+  }
+
+  Future<void> _confirmUnpublish(BuildingModel building) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Unpublish Map?'),
+        content: Text(
+          'Unpublishing "${building.name}" will immediately hide it from Visitors '
+          'and revoke any active QR share link. Version snapshots remain preserved.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.warning,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Unpublish'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final ok = await ref
+        .read(creatorProvider.notifier)
+        .unpublishBuilding(building.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Unpublished "${building.name}"'
+              : (ref.read(creatorProvider).errorMessage ?? 'Unpublish failed'),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmArchiveBuilding(BuildingModel building) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Archive Building?'),
+        content: Text(
+          'Archiving "${building.name}" hides it from active Creator & Visitor '
+          'directories and revokes any public QR code, while preserving underlying '
+          'map data and version history for audit.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Archive Building'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final ok =
+        await ref.read(creatorProvider.notifier).deleteBuilding(building.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Archived "${building.name}"'
+              : (ref.read(creatorProvider).errorMessage ?? 'Archive failed'),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final spatialState = ref.watch(spatialStateProvider);
     final spatialNotifier = ref.read(spatialStateProvider.notifier);
+    final authState = ref.watch(authProvider);
+    final creatorState = ref.watch(creatorProvider);
+    final isCreator = authState.isCreatorWorkspace;
 
     final filteredBuildings = spatialState.availableBuildings.where((b) {
       if (_searchQuery.isEmpty) return true;
@@ -44,6 +163,13 @@ class _BuildingsScreenState extends ConsumerState<BuildingsScreen> {
 
     return AppScaffold(
       title: 'Campus Buildings',
+      actions: [
+        IconButton(
+          tooltip: 'Scan Map QR',
+          icon: const Icon(Icons.qr_code_scanner),
+          onPressed: () => Navigator.pushNamed(context, AppRouter.scanQr),
+        ),
+      ],
       body: Column(
         children: [
           // Search & Filter Header
@@ -85,6 +211,42 @@ class _BuildingsScreenState extends ConsumerState<BuildingsScreen> {
           ),
 
           // Active Building Status Banner
+          if (spatialState.isLoading)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 4),
+              child: Text(
+                'Loading buildings from server...',
+                style: AppTypography.bodySmall.copyWith(color: AppColors.textMuted),
+              ),
+            ),
+
+          if (spatialState.isOfflineFixture)
+            Container(
+              margin: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.xs),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                border: Border.all(color: Colors.amber.shade300),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.offline_bolt_outlined, size: 16, color: Colors.amber.shade900),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      'Offline fixture mode (${spatialState.dataSource})',
+                      style: AppTypography.bodySmall.copyWith(color: Colors.amber.shade900),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => spatialNotifier.loadBuildingsFromBackend(),
+                    child: const Text('Sync Server'),
+                  ),
+                ],
+              ),
+            ),
+
           if (spatialState.selectedBuilding != null)
             Container(
               margin: const EdgeInsets.symmetric(
@@ -122,43 +284,107 @@ class _BuildingsScreenState extends ConsumerState<BuildingsScreen> {
 
           // Buildings List
           Expanded(
-            child: filteredBuildings.isEmpty
+            child: spatialState.errorMessage != null && spatialState.availableBuildings.isEmpty
                 ? Center(
-                    child: Text(
-                      'No buildings match "$_searchQuery"',
-                      style: AppTypography.bodyMedium.copyWith(color: AppColors.textMuted),
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.cloud_off, size: 48, color: AppColors.error),
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            'Backend Unavailable',
+                            style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            spatialState.errorMessage!,
+                            style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          AppButton(
+                            label: 'Retry',
+                            icon: Icons.refresh,
+                            onPressed: () => spatialNotifier.loadBuildingsFromBackend(),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          AppButton(
+                            label: 'Use Offline Demo Map',
+                            variant: AppButtonVariant.outlined,
+                            onPressed: () => spatialNotifier.loadFixtureFallback(),
+                          ),
+                        ],
+                      ),
                     ),
                   )
-                : ListView.separated(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    itemCount: filteredBuildings.length,
-                    separatorBuilder: (_, index) => const SizedBox(height: AppSpacing.sm),
-                    itemBuilder: (context, index) {
-                      final building = filteredBuildings[index];
-                      final isSelected = spatialState.selectedBuilding?.id == building.id;
+                : spatialState.availableBuildings.isEmpty && !spatialState.isLoading
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.lg),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.apartment_outlined, size: 48, color: AppColors.textMuted),
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(
+                                'No Published Buildings Yet',
+                                style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                'Ask a Creator to publish an indoor map or refresh from the server.',
+                                style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: AppSpacing.md),
+                              AppButton(
+                                label: 'Refresh Buildings',
+                                icon: Icons.refresh,
+                                onPressed: () => spatialNotifier.loadBuildingsFromBackend(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : filteredBuildings.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No buildings match "$_searchQuery"',
+                              style: AppTypography.bodyMedium.copyWith(color: AppColors.textMuted),
+                            ),
+                          )
+                        : RefreshIndicator(
+                            onRefresh: () => spatialNotifier.loadBuildingsFromBackend(),
+                            child: ListView.separated(
+                              padding: const EdgeInsets.all(AppSpacing.md),
+                              itemCount: filteredBuildings.length,
+                              separatorBuilder: (_, index) => const SizedBox(height: AppSpacing.sm),
+                              itemBuilder: (context, index) {
+                                final building = filteredBuildings[index];
+                                final isSelected = spatialState.selectedBuilding?.id == building.id;
 
-                      return _BuildingCard(
-                        building: building,
-                        isSelected: isSelected,
-                        onSelect: () {
-                          spatialNotifier.selectBuilding(building);
-                          Navigator.pushNamed(context, AppRouter.buildingOverview);
-                        },
-                        onOpenOverview: () {
-                          spatialNotifier.selectBuilding(building);
-                          Navigator.pushNamed(context, AppRouter.buildingOverview);
-                        },
-                        onOpenMap: () {
-                          spatialNotifier.selectBuilding(building);
-                          Navigator.pushNamed(context, AppRouter.map);
-                        },
-                        onOpenVisitor: () {
-                          spatialNotifier.selectBuilding(building);
-                          Navigator.pushNamed(context, AppRouter.visitor);
-                        },
-                      );
-                    },
-                  ),
+                                return _BuildingCard(
+                                  building: building,
+                                  isSelected: isSelected,
+                                  isCreator: isCreator,
+                                  isBusy: creatorState.isLoading,
+                                  onSelect: () => _selectAndOpen(building, AppRouter.buildingOverview),
+                                  onOpenOverview: () => _selectAndOpen(building, AppRouter.buildingOverview),
+                                  onOpenMap: () => _selectAndOpen(building, AppRouter.map),
+                                  onOpenVisitor: () => _selectAndOpen(building, AppRouter.visitor),
+                                  onShareQr: building.isPublished
+                                      ? () => QrShareSheet.show(context, building: building)
+                                      : null,
+                                  onUnpublish: building.isPublished
+                                      ? () => _confirmUnpublish(building)
+                                      : null,
+                                  onDeleteBuilding: () => _confirmArchiveBuilding(building),
+                                );
+                              },
+                            ),
+                          ),
           ),
         ],
       ),
@@ -169,18 +395,28 @@ class _BuildingsScreenState extends ConsumerState<BuildingsScreen> {
 class _BuildingCard extends StatelessWidget {
   final BuildingModel building;
   final bool isSelected;
+  final bool isCreator;
+  final bool isBusy;
   final VoidCallback onSelect;
   final VoidCallback onOpenOverview;
   final VoidCallback onOpenMap;
   final VoidCallback onOpenVisitor;
+  final VoidCallback? onShareQr;
+  final VoidCallback? onUnpublish;
+  final VoidCallback? onDeleteBuilding;
 
   const _BuildingCard({
     required this.building,
     required this.isSelected,
+    this.isCreator = false,
+    this.isBusy = false,
     required this.onSelect,
     required this.onOpenOverview,
     required this.onOpenMap,
     required this.onOpenVisitor,
+    this.onShareQr,
+    this.onUnpublish,
+    this.onDeleteBuilding,
   });
 
   @override
@@ -246,9 +482,20 @@ class _BuildingCard extends StatelessWidget {
                           isCompact: true,
                         ),
                         const SizedBox(width: AppSpacing.xs),
-                        Text(
-                          '${building.metadata['floors'] ?? 1} Floors Mapped',
-                          style: AppTypography.labelSmall.copyWith(color: AppColors.textMuted),
+                        AppStatusChip(
+                          label: building.isPublished ? 'PUBLISHED' : 'DRAFT',
+                          status: building.isPublished
+                              ? AppStatusType.active
+                              : AppStatusType.warning,
+                          isCompact: true,
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: Text(
+                            '${building.metadata['floors'] ?? 1} Floors Mapped',
+                            style: AppTypography.labelSmall.copyWith(color: AppColors.textMuted),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                     ),
@@ -294,6 +541,38 @@ class _BuildingCard extends StatelessWidget {
                     textStyle: AppTypography.labelSmall,
                   ),
                 ),
+                if (isCreator && onShareQr != null)
+                  OutlinedButton.icon(
+                    onPressed: isBusy ? null : onShareQr,
+                    icon: const Icon(Icons.qr_code_2, size: 16),
+                    label: const Text('Share QR'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      textStyle: AppTypography.labelSmall,
+                    ),
+                  ),
+                if (isCreator && onUnpublish != null)
+                  OutlinedButton.icon(
+                    onPressed: isBusy ? null : onUnpublish,
+                    icon: const Icon(Icons.visibility_off_outlined, size: 16),
+                    label: const Text('Unpublish'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.warning,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      textStyle: AppTypography.labelSmall,
+                    ),
+                  ),
+                if (isCreator && onDeleteBuilding != null)
+                  OutlinedButton.icon(
+                    onPressed: isBusy ? null : onDeleteBuilding,
+                    icon: const Icon(Icons.archive_outlined, size: 16),
+                    label: const Text('Archive'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.error,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      textStyle: AppTypography.labelSmall,
+                    ),
+                  ),
               ],
             ),
           ),

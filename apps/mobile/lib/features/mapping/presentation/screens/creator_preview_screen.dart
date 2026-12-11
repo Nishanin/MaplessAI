@@ -58,6 +58,7 @@ class CreatorPreviewScreen extends ConsumerWidget {
 
     final creatorState = ref.watch(creatorProvider);
     final creatorNotifier = ref.read(creatorProvider.notifier);
+    final isMockMode = ref.watch(creatorUseMockProvider);
     final draft = creatorState.activeDraft;
 
     if (draft == null) {
@@ -138,6 +139,7 @@ class CreatorPreviewScreen extends ConsumerWidget {
                             ],
                           ),
                         ),
+                        const SizedBox(width: 8),
                         AppStatusChip(
                           label: draft.lifecycleState.name.toUpperCase(),
                           status: lifecycleStatusType,
@@ -145,22 +147,40 @@ class CreatorPreviewScreen extends ConsumerWidget {
                       ],
                     ),
                     const SizedBox(height: AppSpacing.sm),
-                    // Mock Persistence Badge
+                    // Honest Persistence Mode Badge (wraps cleanly on 360px viewports)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: Colors.blueGrey.shade50,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: Colors.blueGrey.shade200),
+                        color: isMockMode
+                            ? AppColors.warning.withValues(alpha: 0.1)
+                            : Colors.blueGrey.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: isMockMode
+                              ? AppColors.warning.withValues(alpha: 0.4)
+                              : Colors.blueGrey.shade200,
+                        ),
                       ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
+                      child: Row(
                         children: [
-                          Icon(Icons.storage_outlined, size: 14, color: AppColors.textSecondary),
-                          SizedBox(width: 6),
-                          Text(
-                            'Mock Persistence: Local in-memory repository (isMock: true)',
-                            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                          Icon(
+                            isMockMode ? Icons.offline_bolt_outlined : Icons.cloud_done_outlined,
+                            size: 15,
+                            color: isMockMode ? AppColors.warning : AppColors.success,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              isMockMode
+                                  ? 'Persistence: Offline Mock Repository (In-Memory)'
+                                  : 'Persistence: Live Backend API (PostgreSQL on Publish)',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -335,42 +355,81 @@ class CreatorPreviewScreen extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.md),
               ],
 
-              // Navigation & Publish Actions
-              Row(
-                children: [
-                  Expanded(
-                    child: AppButton(
-                      label: 'Return to Editor',
-                      icon: Icons.edit_outlined,
-                      variant: AppButtonVariant.outlined,
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: AppButton(
-                      label: 'Proceed to Publish',
-                      icon: Icons.publish_outlined,
-                      variant: AppButtonVariant.primary,
-                      onPressed: () {
-                        // Ensure graph is validated first
-                        final res = creatorNotifier.validateCurrentDraft();
-                        if (res.isValid) {
-                          Navigator.pushNamed(context, AppRouter.creatorPublish);
-                        } else {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Cannot publish with validation errors (${res.errorCount} errors). Please resolve them in Editor.',
-                              ),
-                              backgroundColor: AppColors.error,
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                  ),
-                ],
+              // Navigation & Publish Actions (responsive on narrow viewports)
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  if (constraints.maxWidth < 340) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        AppButton(
+                          label: 'Return to Editor',
+                          icon: Icons.edit_outlined,
+                          variant: AppButtonVariant.outlined,
+                          isFullWidth: true,
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        AppButton(
+                          label: 'Proceed to Publish',
+                          icon: Icons.publish_outlined,
+                          variant: AppButtonVariant.primary,
+                          isFullWidth: true,
+                          onPressed: () {
+                            final res = creatorNotifier.validateCurrentDraft();
+                            if (res.isValid) {
+                              Navigator.pushNamed(context, AppRouter.creatorPublish);
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Cannot publish with validation errors (${res.errorCount} errors). Please resolve them in Editor.',
+                                  ),
+                                  backgroundColor: AppColors.error,
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: AppButton(
+                          label: 'Return to Editor',
+                          icon: Icons.edit_outlined,
+                          variant: AppButtonVariant.outlined,
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: AppButton(
+                          label: 'Proceed to Publish',
+                          icon: Icons.publish_outlined,
+                          variant: AppButtonVariant.primary,
+                          onPressed: () {
+                            final res = creatorNotifier.validateCurrentDraft();
+                            if (res.isValid) {
+                              Navigator.pushNamed(context, AppRouter.creatorPublish);
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Cannot publish with validation errors (${res.errorCount} errors). Please resolve them in Editor.',
+                                  ),
+                                  backgroundColor: AppColors.error,
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: AppSpacing.xl),
             ],
@@ -416,7 +475,7 @@ class _MetricTile extends StatelessWidget {
             label,
             style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
             textAlign: TextAlign.center,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
         ],

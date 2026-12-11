@@ -23,13 +23,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  UserRole _selectedRole = UserRole.creator;
+  final _confirmPasswordController = TextEditingController();
+  UserRole _selectedRole = UserRole.visitor;
 
   @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -37,9 +39,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final success = await ref.read(authProvider.notifier).register(
-          name: _nameController.text,
-          email: _emailController.text,
-          password: _passwordController.text,
+          _nameController.text,
+          _emailController.text,
+          _passwordController.text,
           role: _selectedRole,
         );
 
@@ -153,48 +155,65 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 AppTextField(
                   controller: _passwordController,
                   label: 'Password',
-                  hint: 'At least 6 characters',
+                  hint: 'At least 8 chars with letter & number',
                   prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                  isPassword: true,
+                  textInputAction: TextInputAction.next,
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Please enter a password';
+                    }
+                    if (value.length < 8) {
+                      return 'Password must be at least 8 characters';
+                    }
+                    if (!RegExp(r'[A-Za-z]').hasMatch(value) || !RegExp(r'\d').hasMatch(value)) {
+                      return 'Include at least one letter and one number';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                // Confirm Password
+                AppTextField(
+                  controller: _confirmPasswordController,
+                  label: 'Confirm Password',
+                  hint: 'Re-enter your password',
+                  prefixIcon: const Icon(Icons.lock_reset_outlined, size: 20),
                   isPassword: true,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _handleRegister(),
                   validator: (value) {
                     if (value == null || value.isEmpty) {
-                      return 'Please enter a password';
+                      return 'Please confirm your password';
                     }
-                    if (value.length < 6) {
-                      return 'Password must be at least 6 characters';
+                    if (value != _passwordController.text) {
+                      return 'Passwords do not match';
                     }
                     return null;
                   },
                 ),
-                const SizedBox(height: AppSpacing.lg),
+                const SizedBox(height: AppSpacing.md),
 
-                // Role Selector
                 Text(
-                  'Select Your Role',
+                  'Account Type',
                   style: AppTypography.labelMedium.copyWith(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: AppSpacing.xs),
-                SegmentedButton<UserRole>(
-                  segments: const [
-                    ButtonSegment(
-                      value: UserRole.creator,
-                      label: Text('Creator / Staff'),
-                      icon: Icon(Icons.edit_location_alt_outlined),
-                    ),
-                    ButtonSegment(
-                      value: UserRole.visitor,
-                      label: Text('Visitor'),
-                      icon: Icon(Icons.person_pin_circle_outlined),
-                    ),
-                  ],
-                  selected: {_selectedRole},
-                  onSelectionChanged: (selection) {
-                    setState(() {
-                      _selectedRole = selection.first;
-                    });
-                  },
+                _RoleOptionCard(
+                  title: 'Visitor',
+                  subtitle: 'Explore buildings and navigate indoors.',
+                  icon: Icons.person_pin_circle_outlined,
+                  selected: _selectedRole == UserRole.visitor,
+                  onTap: () => setState(() => _selectedRole = UserRole.visitor),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _RoleOptionCard(
+                  title: 'Creator',
+                  subtitle: 'Create, manage, and publish indoor maps.',
+                  icon: Icons.edit_location_alt_outlined,
+                  selected: _selectedRole == UserRole.creator,
+                  onTap: () => setState(() => _selectedRole = UserRole.creator),
                 ),
                 const SizedBox(height: AppSpacing.xl),
 
@@ -233,6 +252,74 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoleOptionCard extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _RoleOptionCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.sm),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primarySubtle : Colors.white,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+          border: Border.all(
+            color: selected ? AppColors.primary : AppColors.border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 22,
+              color: selected ? AppColors.primary : AppColors.textSecondary,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: AppTypography.labelMedium.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: selected ? AppColors.primary : AppColors.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              selected ? Icons.radio_button_checked : Icons.radio_button_off,
+              color: selected ? AppColors.primary : AppColors.textMuted,
+              size: 20,
+            ),
+          ],
         ),
       ),
     );

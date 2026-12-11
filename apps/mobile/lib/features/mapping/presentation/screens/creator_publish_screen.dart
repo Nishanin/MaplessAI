@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/constants/api_constants.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/routing/app_router.dart';
@@ -11,6 +12,7 @@ import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_status_chip.dart';
 import '../../domain/map_draft_model.dart';
 import '../../state/creator_controller.dart';
+import '../widgets/qr_share_sheet.dart';
 
 /// Publish Confirmation & Submission Screen
 /// Owner: Nishant (Phase 3 — Creator Map Publishing)
@@ -94,6 +96,7 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
     }
 
     final creatorState = ref.watch(creatorProvider);
+    final isMockMode = ref.watch(creatorUseMockProvider);
     final draft = creatorState.activeDraft;
 
     if (draft == null) {
@@ -131,7 +134,7 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
         draft.lifecycleState == MapLifecycleState.published) {
       return AppScaffold(
         title: 'Publish Successful',
-        body: Padding(
+        body: SingleChildScrollView(
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: Center(
             child: Column(
@@ -202,6 +205,19 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                 ),
                 const SizedBox(height: AppSpacing.xl),
                 AppButton(
+                  label: 'Share Map QR Code',
+                  icon: Icons.qr_code_2,
+                  isFullWidth: true,
+                  onPressed: () {
+                    QrShareSheet.show(
+                      context,
+                      building: draft.building.copyWith(isPublished: true),
+                      floorId: draft.floor.id,
+                    );
+                  },
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                AppButton(
                   label: 'Go to Creator Dashboard',
                   icon: Icons.dashboard_outlined,
                   isFullWidth: true,
@@ -246,6 +262,7 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                   children: [
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: Text(
@@ -255,11 +272,58 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                             ),
                           ),
                         ),
+                        const SizedBox(width: 8),
                         AppStatusChip(
-                          label: draft.lifecycleState.name.toUpperCase(),
-                          status: isValid
-                              ? AppStatusType.active
-                              : AppStatusType.warning,
+                          label: isLoading
+                              ? 'PUBLISHING'
+                              : draft.lifecycleState == MapLifecycleState.failed
+                                  ? 'PUBLISH FAILED'
+                                  : draft.lifecycleState.name.toUpperCase(),
+                          status: isLoading
+                              ? AppStatusType.info
+                              : draft.lifecycleState == MapLifecycleState.failed
+                                  ? AppStatusType.error
+                                  : draft.lifecycleState == MapLifecycleState.published
+                                      ? AppStatusType.active
+                                      : (isValid
+                                          ? AppStatusType.active
+                                          : AppStatusType.warning),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        AppStatusChip(
+                          label: isValid ? 'Graph: Passed' : 'Graph: Failed',
+                          status: isValid ? AppStatusType.active : AppStatusType.error,
+                          isCompact: true,
+                        ),
+                        AppStatusChip(
+                          label: isMockMode
+                              ? 'Persistence: Mock'
+                              : draft.lifecycleState == MapLifecycleState.failed
+                                  ? 'Persistence: Failed'
+                                  : 'Persistence: PostgreSQL',
+                          status: isMockMode
+                              ? AppStatusType.warning
+                              : draft.lifecycleState == MapLifecycleState.failed
+                                  ? AppStatusType.error
+                                  : AppStatusType.info,
+                          isCompact: true,
+                        ),
+                        AppStatusChip(
+                          label: isLoading
+                              ? 'Publication: Publishing'
+                              : 'Publication: ${draft.lifecycleState.name[0].toUpperCase()}${draft.lifecycleState.name.substring(1)}',
+                          status: draft.lifecycleState == MapLifecycleState.failed
+                              ? AppStatusType.error
+                              : draft.lifecycleState == MapLifecycleState.published
+                                  ? AppStatusType.active
+                                  : AppStatusType.info,
+                          isCompact: true,
                         ),
                       ],
                     ),
@@ -351,28 +415,37 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                       color: AppColors.error.withValues(alpha: 0.3),
                     ),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Icons.error_outline,
-                        color: AppColors.error,
-                        size: 24,
-                      ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Text(
-                          'Graph has not passed validation. Please resolve all topological errors in the editor before publishing.',
-                          style: TextStyle(
+                      const Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.error_outline,
                             color: AppColors.error,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
+                            size: 24,
                           ),
-                        ),
+                          SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'Graph has not passed validation. Please resolve all topological errors in the editor before publishing.',
+                              style: TextStyle(
+                                color: AppColors.error,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Back to Editor'),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: const Text('Back to Editor'),
+                        ),
                       ),
                     ],
                   ),
@@ -389,33 +462,37 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            Icon(
-                              ref.watch(creatorUseMockProvider)
-                                  ? Icons.offline_bolt_outlined
-                                  : Icons.cloud_done_outlined,
-                              size: 18,
-                              color: ref.watch(creatorUseMockProvider)
-                                  ? AppColors.warning
-                                  : AppColors.success,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              ref.watch(creatorUseMockProvider)
-                                  ? 'Mock Storage Persistence Notice (Offline Mode)'
-                                  : 'Mock Storage Persistence Notice & Backend Integration',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Icon(
+                                isMockMode
+                                    ? Icons.offline_bolt_outlined
+                                    : Icons.cloud_done_outlined,
+                                size: 18,
+                                color: isMockMode
+                                    ? AppColors.warning
+                                    : AppColors.success,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  isMockMode
+                                      ? 'Offline Mock Persistence (Testing Only)'
+                                      : 'Live Backend Persistence (PostgreSQL)',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Switch(
-                          value: ref.watch(creatorUseMockProvider),
+                          value: isMockMode,
                           onChanged: (v) {
                             ref.read(creatorUseMockProvider.notifier).state = v;
                           },
@@ -424,9 +501,9 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      ref.watch(creatorUseMockProvider)
+                      isMockMode
                           ? 'Publishing will save to local in-memory MockCreatorMappingRepository (offline testing).'
-                          : 'Publishing will send full immutable map snapshots to MapLess AI backend API (http://localhost:3000).',
+                          : 'Publishing persists Building, Floor, Nodes, Edges & Version Snapshot to ${ApiConstants.defaultBaseUrl}.',
                       style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.textSecondary,
@@ -435,12 +512,14 @@ class _CreatorPublishScreenState extends ConsumerState<CreatorPublishScreen> {
                     const SizedBox(height: AppSpacing.sm),
                     // Developer Simulation Toggle
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Simulate Server Error (Testing)',
-                          style: TextStyle(fontSize: 12),
+                        const Expanded(
+                          child: Text(
+                            'Simulate Server Error (Testing)',
+                            style: TextStyle(fontSize: 12),
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Switch(
                           value: _simulateFailure,
                           onChanged: (v) =>
@@ -518,18 +597,22 @@ class _DetailRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+        Expanded(
+          flex: 2,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+          ),
         ),
-        Flexible(
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 3,
           child: Text(
             value,
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
             textAlign: TextAlign.end,
-            overflow: TextOverflow.ellipsis,
           ),
         ),
       ],

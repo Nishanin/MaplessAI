@@ -44,7 +44,8 @@ class QueryExtractorService {
    *   reason: string
    * }}
    */
-  extractQuery(text, userContext = null) {
+  extractQuery(text, userContext = null, graphService = semanticGraphService) {
+    const activeGraph = graphService || semanticGraphService;
     // ── Edge Case 1: Empty or whitespace-only text ──────────────────────────
     if (typeof text !== 'string' || !text.trim()) {
       return {
@@ -145,15 +146,15 @@ class QueryExtractorService {
     const detectedCategory = this._normalizeCategory(cleanText);
 
     // F. Department Synonyms & Graph Lookups
-    const detectedDepartment = this._normalizeDepartment(cleanText) || semanticGraphService.findDepartmentInText(boundedText);
+    const detectedDepartment = this._normalizeDepartment(cleanText) || activeGraph.findDepartmentInText(boundedText);
     if (detectedDepartment) {
       rawConstraints.department = detectedDepartment;
       entities.push({ type: 'department', value: detectedDepartment });
     }
 
     // G. Room Identifier / Name / Alias Normalization
-    const matchedAlias = semanticGraphService.findAliasInText(boundedText);
-    const matchedName = semanticGraphService.findNameInText(boundedText);
+    const matchedAlias = activeGraph.findAliasInText(boundedText);
+    const matchedName = activeGraph.findNameInText(boundedText);
     const roomIdentifier = this._normalizeRoomIdentifier(cleanText);
 
     // Specific AI Lab tag recognition (e.g. "AI lab" matches tag 'ai' on lab-101)

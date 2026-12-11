@@ -30,25 +30,29 @@ class ValidationSummaryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Icon(
-                    hasErrors ? Icons.cancel : Icons.check_circle,
-                    color: hasErrors ? AppColors.error : AppColors.success,
-                    size: 24,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Text(
-                    hasErrors ? 'Validation Failed' : 'Graph Validated',
-                    style: AppTypography.titleMedium.copyWith(
-                      fontWeight: FontWeight.bold,
+              Expanded(
+                child: Row(
+                  children: [
+                    Icon(
+                      hasErrors ? Icons.cancel : Icons.check_circle,
                       color: hasErrors ? AppColors.error : AppColors.success,
+                      size: 24,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        hasErrors ? 'Validation Failed' : 'Graph Validated',
+                        style: AppTypography.titleMedium.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: hasErrors ? AppColors.error : AppColors.success,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               AppStatusChip(
                 label: hasErrors
                     ? '${result.errors.length} ERRORS'

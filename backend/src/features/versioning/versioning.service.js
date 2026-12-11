@@ -41,13 +41,14 @@ class VersioningService extends IVersioningService {
       let finalSnapshot;
       const hasGraphContent = snapshotData && 
         ((Array.isArray(snapshotData.nodes) && snapshotData.nodes.length > 0) || 
-         (Array.isArray(snapshotData.edges) && snapshotData.edges.length > 0));
+         (Array.isArray(snapshotData.edges) && snapshotData.edges.length > 0) ||
+         (Array.isArray(snapshotData.floors) && snapshotData.floors.length > 0));
 
       if (hasGraphContent) {
         finalSnapshot = JSON.parse(JSON.stringify(snapshotData));
       } else {
-        // Fallback: construct snapshot from active database/store state
-        const activeState = await this.repo.getActiveMapState(buildingId);
+        // Fallback: construct snapshot from active database/store state inside transaction
+        const activeState = await this.repo.getActiveMapState(buildingId, tx);
         finalSnapshot = JSON.parse(JSON.stringify(activeState));
       }
 
@@ -187,6 +188,43 @@ class VersioningService extends IVersioningService {
       await this.repo.rollbackTransaction(tx);
       throw err;
     }
+  }
+
+  /**
+   * Soft-deletes a non-active version from a building's visible version history.
+   * Preserves immutable audit records in PostgreSQL and blocks deletion of the
+   * latest active version.
+   * @param {string} buildingId
+   * @param {number|string} versionIdOrNumber
+   * @param {string} [deletedBy]
+   * @returns {Promise<object>}
+   */
+  async deleteVersion(buildingId, versionIdOrNumber, deletedBy = null) {
+    const targetVersion = await this.getVersion(buildingId, versionIdOrNumber);
+    const history = await this.repo.findHistoryByBuilding(buildingId);
+
+    if (history.length > 0 && history[0].id === targetVersion.id) {
+      const err = new Error('The active (latest) published version cannot be deleted');
+      err.code = 'ACTIVE_VERSION_PROTECTED';
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const result = await this.repo.softDeleteVersion(buildingId, targetVersion.id, deletedBy);
+    if (!result) {
+      const err = new Error(`Version '${versionIdOrNumber}' not found for building '${buildingId}'`);
+      err.code = 'VERSION_NOT_FOUND';
+      err.statusCode = 404;
+      throw err;
+    }
+
+    return {
+      deleted: true,
+      buildingId,
+      versionId: targetVersion.id,
+      versionNumber: targetVersion.versionNumber,
+      versionTag: targetVersion.versionTag
+    };
   }
 }
 

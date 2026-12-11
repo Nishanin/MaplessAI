@@ -2,28 +2,64 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
+import '../../../../core/models/node_model.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/state/spatial_state.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../navigation/state/navigation_controller.dart';
 
 /// Dedicated Visitor Exploration & Route Selection Screen
-/// Owner: Nishant (Phase 2 — Application Routing)
-class VisitorScreen extends ConsumerWidget {
+/// Owner: Nishant (Phase 2 — Application Routing, Phase 5 — Cross-Floor Search)
+class VisitorScreen extends ConsumerStatefulWidget {
   const VisitorScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<VisitorScreen> createState() => _VisitorScreenState();
+}
+
+class _VisitorScreenState extends ConsumerState<VisitorScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  String _selectedCategory = 'all';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final spatialState = ref.watch(spatialStateProvider);
     final spatialNotifier = ref.read(spatialStateProvider.notifier);
 
     final building = spatialState.selectedBuilding;
     final floor = spatialState.selectedFloor;
     final nodes = spatialState.availableNodes;
+    final allBuildingNodes = spatialState.effectiveBuildingNodes;
     final currentLocation = spatialState.selectedCurrentLocation;
     final destination = spatialState.selectedDestination;
+
+    final categories = <String>{
+      'all',
+      ...allBuildingNodes.map((n) => n.category.toLowerCase()),
+    }.toList();
+
+    final filteredDestinations = allBuildingNodes.where((n) {
+      if (_selectedCategory != 'all' &&
+          n.category.toLowerCase() != _selectedCategory) {
+        return false;
+      }
+      if (_searchQuery.trim().isEmpty) return true;
+      final q = _searchQuery.trim().toLowerCase();
+      final floorName = spatialState.floorById(n.floorId)?.name.toLowerCase() ?? '';
+      return n.name.toLowerCase().contains(q) ||
+          n.category.toLowerCase().contains(q) ||
+          floorName.contains(q);
+    }).toList();
 
     final validFloorId = spatialState.availableFloors.any((f) => f.id == floor?.id)
         ? floor?.id
@@ -186,6 +222,169 @@ class VisitorScreen extends ConsumerWidget {
             ),
             const SizedBox(height: AppSpacing.md),
 
+            // Cross-Floor Destination Search & Category Filter
+            AppCard(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Search Destinations (All Floors)',
+                    style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  TextField(
+                    controller: _searchController,
+                    decoration: InputDecoration(
+                      hintText: 'Search rooms, exits, labs, floors...',
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 18),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                            )
+                          : null,
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                      ),
+                    ),
+                    onChanged: (v) => setState(() => _searchQuery = v),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  if (categories.length > 1)
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: categories.map((cat) {
+                          final selected = _selectedCategory == cat;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: AppSpacing.xs),
+                            child: ChoiceChip(
+                              label: Text(cat == 'all' ? 'All' : cat),
+                              selected: selected,
+                              onSelected: (_) => setState(() => _selectedCategory = cat),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  const SizedBox(height: AppSpacing.sm),
+                  if (allBuildingNodes.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                      child: Text(
+                        'No indoor locations available for this building yet.',
+                        style: AppTypography.bodySmall.copyWith(color: AppColors.textMuted),
+                      ),
+                    )
+                  else if (filteredDestinations.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'No destinations match your search.',
+                              style: AppTypography.bodySmall.copyWith(color: AppColors.textMuted),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {
+                                _searchQuery = '';
+                                _selectedCategory = 'all';
+                              });
+                            },
+                            child: const Text('Clear'),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 200),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: filteredDestinations.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, idx) {
+                          final node = filteredDestinations[idx];
+                          final floorName =
+                              spatialState.floorById(node.floorId)?.name ?? node.floorId;
+                          final isSelectedDest = destination?.id == node.id;
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(
+                              isSelectedDest ? Icons.check_circle : Icons.place_outlined,
+                              color: isSelectedDest ? AppColors.primary : AppColors.textSecondary,
+                            ),
+                            title: Text(
+                              node.name,
+                              style: TextStyle(
+                                fontWeight: isSelectedDest ? FontWeight.bold : FontWeight.w500,
+                              ),
+                            ),
+                            subtitle: Text('${node.category} • $floorName'),
+                            trailing: Icon(
+                              node.accessible ? Icons.accessible : Icons.not_accessible,
+                              size: 16,
+                              color: node.accessible ? AppColors.primary : AppColors.textMuted,
+                            ),
+                            onTap: () => _selectDestinationNode(node),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+
+            // Selected Destination Preview Card
+            if (destination != null) ...[
+              AppCard(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.flag, color: AppColors.primary, size: 18),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: Text(
+                            'Selected Destination: ${destination.name}',
+                            style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${destination.category} • ${spatialState.floorById(destination.floorId)?.name ?? destination.floorId} • ${destination.accessible ? "Accessible" : "Non-accessible"}',
+                      style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    AppButton(
+                      label: 'Navigate to ${destination.name}',
+                      icon: Icons.directions,
+                      isFullWidth: true,
+                      onPressed: () {
+                        _navigateToDestination(destination);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
+
             // Quick POI Suggestions
             if (nodes.isNotEmpty) ...[
               Text(
@@ -253,5 +452,26 @@ class VisitorScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  void _selectDestinationNode(NodeModel node) {
+    final spatialNotifier = ref.read(spatialStateProvider.notifier);
+    spatialNotifier.setDestination(node);
+    ref.read(navigationProvider.notifier).setDestinationNode(node.id);
+  }
+
+  void _navigateToDestination(NodeModel destination) {
+    final spatialState = ref.read(spatialStateProvider);
+    _selectDestinationNode(destination);
+    final startId = spatialState.selectedCurrentLocation?.id;
+    final buildingId = spatialState.selectedBuilding?.id;
+    final graph = spatialState.buildSpatialGraph();
+    if (startId != null && buildingId != null && graph.isNotEmpty) {
+      final nav = ref.read(navigationProvider.notifier);
+      nav.setStartNode(startId);
+      nav.setDestinationNode(destination.id);
+      nav.calculateRoute(graph, buildingId);
+    }
+    Navigator.pushNamed(context, AppRouter.navigation);
   }
 }

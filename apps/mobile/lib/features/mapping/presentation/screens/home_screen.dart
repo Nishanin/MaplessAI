@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -28,8 +31,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    // Pre-load common baseline dataset
-    Future.microtask(() => ref.read(mappingProvider.notifier).loadMockDataset());
+    Future.microtask(() {
+      final isFlutterTest = !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+      if (!isFlutterTest) {
+        ref.read(spatialStateProvider.notifier).loadBuildingsFromBackend();
+      }
+    });
   }
 
   Future<void> _handleCreateBuilding() async {
@@ -48,16 +55,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final mappingState = ref.watch(mappingProvider);
     final spatialState = ref.watch(spatialStateProvider);
 
-    final userRole = authState.user?.role;
-    final isVisitor = userRole == UserRole.visitor;
-    final isCreator = userRole == UserRole.creator;
+    final isCreator = authState.isCreatorWorkspace;
+    final isVisitor = authState.user != null && !isCreator;
 
-    final activeBuildingName = spatialState.selectedBuilding?.name ??
-        mappingState.building?.name ??
-        'Academic Block 1 (AB-1)';
+    final selectedBuilding = spatialState.selectedBuilding ?? mappingState.building;
+    final activeBuildingName = selectedBuilding?.name;
     final activeFloorName = spatialState.selectedFloor?.name ??
         mappingState.currentFloor?.name ??
-        'Ground Floor (Floor 1)';
+        'No floor selected';
+    final nodeCount = spatialState.effectiveBuildingNodes.isNotEmpty
+        ? spatialState.effectiveBuildingNodes.length
+        : mappingState.nodes.length;
+    final edgeCount = spatialState.effectiveBuildingEdges.isNotEmpty
+        ? spatialState.effectiveBuildingEdges.length
+        : mappingState.edges.length;
+    final floorCount = spatialState.availableFloors.length;
 
     return AppScaffold(
       title: isCreator
@@ -163,34 +175,95 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             // Context Status Card
             AppCard(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.secondarySubtle,
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-                  ),
-                  child: const Icon(Icons.apartment, color: AppColors.secondary, size: 24),
-                ),
-                title: Text(
-                  activeBuildingName,
-                  style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  isCreator
-                      ? 'Floor: $activeFloorName • '
-                          '${mappingState.nodes.isNotEmpty ? mappingState.nodes.length : 7} Nodes • '
-                          '${mappingState.edges.isNotEmpty ? mappingState.edges.length : 6} Edges'
-                      : 'Floor: $activeFloorName • '
-                          '${spatialState.availableFloors.isNotEmpty ? spatialState.availableFloors.length : 3} Floors Available',
-                  style: AppTypography.bodySmall,
-                ),
-                trailing: TextButton(
-                  onPressed: () => Navigator.pushNamed(context, AppRouter.buildings),
-                  child: Text(isCreator ? 'Change Project' : 'Change'),
-                ),
-              ),
+              child: spatialState.errorMessage != null && selectedBuilding == null
+                  ? Row(
+                      children: [
+                        const Icon(Icons.cloud_off_outlined, color: AppColors.error, size: 24),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Backend unavailable',
+                                style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                              Text(
+                                spatialState.errorMessage!,
+                                style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              ref.read(spatialStateProvider.notifier).loadBuildingsFromBackend(),
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    )
+                  : activeBuildingName == null
+                      ? ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppColors.secondarySubtle,
+                              borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                            ),
+                            child: const Icon(Icons.apartment, color: AppColors.secondary, size: 24),
+                          ),
+                          title: Text(
+                            spatialState.isLoading
+                                ? 'Loading buildings...'
+                                : isCreator
+                                    ? 'No buildings loaded yet'
+                                    : 'No published buildings available',
+                            style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(
+                            isCreator
+                                ? 'Create a new building or select an existing project from the backend.'
+                                : 'Open Buildings to select a published indoor map.',
+                            style: AppTypography.bodySmall,
+                          ),
+                          trailing: TextButton(
+                            onPressed: isCreator
+                                ? _handleCreateBuilding
+                                : () => Navigator.pushNamed(context, AppRouter.buildings),
+                            child: Text(isCreator ? 'Create Building' : 'Browse'),
+                          ),
+                        )
+                      : ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppColors.secondarySubtle,
+                              borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                            ),
+                            child: const Icon(Icons.apartment, color: AppColors.secondary, size: 24),
+                          ),
+                          title: Text(
+                            activeBuildingName,
+                            style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(
+                            isCreator
+                                ? 'Floor: $activeFloorName • '
+                                    '$nodeCount Nodes • '
+                                    '$edgeCount Edges'
+                                : 'Floor: $activeFloorName • '
+                                    '$floorCount Floors Available',
+                            style: AppTypography.bodySmall,
+                          ),
+                          trailing: TextButton(
+                            onPressed: () => Navigator.pushNamed(context, AppRouter.buildings),
+                            child: Text(isCreator ? 'Change Project' : 'Change'),
+                          ),
+                        ),
             ),
             const SizedBox(height: AppSpacing.md),
 
@@ -237,6 +310,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              AppButton(
+                label: 'Scan Map QR',
+                icon: Icons.qr_code_scanner,
+                variant: AppButtonVariant.outlined,
+                isFullWidth: true,
+                onPressed: () => Navigator.pushNamed(context, AppRouter.scanQr),
               ),
               const SizedBox(height: AppSpacing.lg),
             ],

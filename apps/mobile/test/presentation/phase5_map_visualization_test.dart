@@ -6,7 +6,10 @@ import 'package:mapless_ai/core/models/edge_model.dart';
 import 'package:mapless_ai/core/models/floor_model.dart';
 import 'package:mapless_ai/core/models/node_model.dart';
 import 'package:mapless_ai/core/routing/app_router.dart';
+import 'package:mapless_ai/core/state/auth_state.dart';
 import 'package:mapless_ai/core/state/spatial_state.dart';
+import 'package:mapless_ai/features/auth/repositories/auth_repository.dart';
+import 'package:mapless_ai/features/auth/services/auth_token_storage.dart';
 import 'package:mapless_ai/features/mapping/presentation/screens/building_overview_screen.dart';
 import 'package:mapless_ai/features/mapping/presentation/screens/buildings_screen.dart';
 import 'package:mapless_ai/features/mapping/presentation/screens/map_view_screen.dart';
@@ -145,6 +148,21 @@ void main() {
   }) {
     return ProviderScope(
       overrides: [
+        authProvider.overrideWith(
+          (ref) => AuthController(
+            repository: InMemoryAuthRepository(),
+            tokenStorage: InMemoryAuthTokenStorage(),
+          )..state = const AuthState(
+              status: AuthStatus.authenticated,
+              user: AppUser(
+                id: 'usr-map-test',
+                name: 'Map Visitor',
+                email: 'visitor@mapless.test',
+                role: UserRole.visitor,
+              ),
+              accessToken: 'test-token',
+            ),
+        ),
         if (initialState != null)
           spatialStateProvider.overrideWith(
             (ref) => _PresetSpatialController(initialState),

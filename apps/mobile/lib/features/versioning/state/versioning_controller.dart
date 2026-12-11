@@ -250,6 +250,41 @@ class VersioningController extends StateNotifier<VersioningState> {
   void clearDiff() {
     state = state.copyWith(clearActiveDiff: true);
   }
+
+  Future<bool> deleteVersion(
+    String buildingId,
+    String versionId,
+  ) async {
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      final serviceInstance = _service;
+      if (serviceInstance is VersioningService) {
+        final res = await serviceInstance.executeDeleteVersion(
+          buildingId,
+          versionId,
+        );
+        if (res['success'] != true) {
+          state = state.copyWith(
+            isLoading: false,
+            errorMessage: res['message']?.toString() ?? 'Delete version failed',
+          );
+          return false;
+        }
+      }
+      await fetchHistory(buildingId);
+      state = state.copyWith(
+        isLoading: false,
+        statusMessage: 'Version removed from history',
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e.toString(),
+      );
+      return false;
+    }
+  }
 }
 
 final versioningServiceProvider = Provider<IVersioningService>((ref) {

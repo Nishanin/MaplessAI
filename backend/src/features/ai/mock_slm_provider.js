@@ -57,7 +57,7 @@ class MockSlmProvider extends BaseSlmProvider {
     const userContext = input.userContext || null;
 
     // Default deterministic extraction backed by QueryExtractorService
-    const result = queryExtractorService.extractQuery(text, userContext);
+    const result = queryExtractorService.extractQuery(text, userContext, input.graphService);
     return {
       intent: result.intent,
       entities: [...result.entities],

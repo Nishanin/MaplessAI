@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mapless_ai/core/constants/api_constants.dart';
 import 'package:mapless_ai/core/errors/exceptions.dart';
 import 'package:mapless_ai/core/models/ai_query_model.dart';
 import 'package:mapless_ai/core/models/edge_model.dart';
@@ -131,7 +132,7 @@ void main() {
         );
         expect(
           mockApiClient.lastPostUrl,
-          equals('http://10.0.2.2:3000/api/v1/ai/query'),
+          equals('${ApiConstants.defaultBaseUrl}/api/v1/ai/query'),
         );
       },
     );

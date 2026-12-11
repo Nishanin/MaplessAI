@@ -13,6 +13,7 @@ class VersioningController {
     this.getVersion = this.getVersion.bind(this);
     this.compareVersions = this.compareVersions.bind(this);
     this.rollbackVersion = this.rollbackVersion.bind(this);
+    this.deleteVersion = this.deleteVersion.bind(this);
   }
 
   /**
@@ -153,6 +154,25 @@ class VersioningController {
         restoredBy,
         restoredAt: newVersion.createdAt,
         message: `Graph successfully rolled back to state of version ${targetVersion}; published as new version ${newVersion.versionNumber}`
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * DELETE /api/v1/versioning/buildings/:buildingId/versions/:versionId
+   */
+  async deleteVersion(req, res, next) {
+    try {
+      const { buildingId, versionId } = req.params;
+      const deletedBy = req.user?.email || req.user?.id || 'creator';
+      const archived = await this.service.deleteVersion(buildingId, versionId, deletedBy);
+      return res.status(200).json({
+        success: true,
+        buildingId,
+        deletedVersion: archived,
+        message: `Version ${archived.versionTag} archived cleanly`
       });
     } catch (error) {
       next(error);

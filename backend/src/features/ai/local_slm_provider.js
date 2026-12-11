@@ -25,12 +25,85 @@ class LocalSlmProvider extends BaseSlmProvider {
    */
   constructor(options = {}) {
     super();
-    this.baseUrl = (options.baseUrl || process.env.SLM_BASE_URL || 'http://localhost:11434').replace(/\/+$/, '');
-    this.model = options.model || process.env.SLM_MODEL || 'llama3.2';
+    this.providerName = 'ollama';
+    this.isLiveProvider = true;
+    this.lastError = null;
+    this.baseUrl = (
+      options.baseUrl ||
+      process.env.OLLAMA_BASE_URL ||
+      process.env.SLM_BASE_URL ||
+      'http://localhost:11434'
+    ).replace(/\/+$/, '');
+    this.model = options.model || process.env.OLLAMA_MODEL || process.env.SLM_MODEL || 'llama3.2';
     this.timeoutMs = typeof options.timeoutMs === 'number'
       ? options.timeoutMs
-      : (parseInt(process.env.SLM_TIMEOUT_MS, 10) || 10000);
+      : (parseInt(process.env.OLLAMA_TIMEOUT_MS || process.env.SLM_TIMEOUT_MS, 10) || 10000);
     this.fetchClient = options.fetchClient || globalThis.fetch;
+  }
+
+  /**
+   * Verifies Ollama server connectivity and whether the configured model is installed.
+   */
+  async checkAvailability() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(this.timeoutMs, 5000));
+    try {
+      const response = await this.fetchClient(`${this.baseUrl}/api/tags`, {
+        method: 'GET',
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+
+      if (!response.ok) {
+        return {
+          provider: 'ollama',
+          mode: 'live',
+          model: this.model,
+          available: false,
+          code: 'OLLAMA_UNAVAILABLE',
+          message: `Ollama server returned HTTP ${response.status}.`
+        };
+      }
+
+      const data = await response.json();
+      const models = Array.isArray(data?.models) ? data.models : [];
+      const installed = models.some((m) => {
+        const name = String(m?.name || m?.model || '');
+        return name === this.model || name === `${this.model}:latest` || name.startsWith(`${this.model}:`);
+      });
+
+      if (!installed) {
+        return {
+          provider: 'ollama',
+          mode: 'live',
+          model: this.model,
+          available: false,
+          code: 'OLLAMA_MODEL_NOT_FOUND',
+          message: `Ollama is running, but model "${this.model}" is not installed.`
+        };
+      }
+
+      return {
+        provider: 'ollama',
+        mode: 'live',
+        model: this.model,
+        available: true,
+        message: `Ollama model "${this.model}" is ready.`
+      };
+    } catch (err) {
+      clearTimeout(timer);
+      const isTimeout = err?.name === 'AbortError' || err?.code === 'ABORT_ERR';
+      return {
+        provider: 'ollama',
+        mode: 'live',
+        model: this.model,
+        available: false,
+        code: isTimeout ? 'OLLAMA_TIMEOUT' : 'OLLAMA_UNAVAILABLE',
+        message: isTimeout
+          ? 'Timed out connecting to local Ollama server.'
+          : 'Local Ollama server is unreachable.'
+      };
+    }
   }
 
   /**
@@ -86,6 +159,7 @@ User query: "${text}"${accessibleHint}${floorHint}`;
    * }>}
    */
   async generateStructuredQuery(input) {
+    this.lastError = null;
     if (!input || typeof input !== 'object' || typeof input.text !== 'string' || !input.text.trim()) {
       return this._buildFallback('empty or invalid query text');
     }
@@ -109,6 +183,14 @@ User query: "${text}"${accessibleHint}${floorHint}`;
       clearTimeout(timer);
 
       if (!response.ok) {
+        const isNotFound = response.status === 404;
+        this.lastError = {
+          code: isNotFound ? 'OLLAMA_MODEL_NOT_FOUND' : 'OLLAMA_UNAVAILABLE',
+          statusCode: isNotFound ? 503 : 502,
+          message: isNotFound
+            ? `Ollama model "${this.model}" is not installed (HTTP 404).`
+            : `Local Ollama runtime returned HTTP ${response.status}.`
+        };
         return this._buildFallback(`local SLM runtime error: HTTP ${response.status}`);
       }
 
@@ -119,10 +201,20 @@ User query: "${text}"${accessibleHint}${floorHint}`;
       try {
         parsed = JSON.parse(rawText);
       } catch (err) {
+        this.lastError = {
+          code: 'OLLAMA_INVALID_RESPONSE',
+          statusCode: 502,
+          message: 'Ollama returned malformed non-JSON output.'
+        };
         return this._buildFallback('model returned malformed non-JSON output');
       }
 
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        this.lastError = {
+          code: 'OLLAMA_INVALID_RESPONSE',
+          statusCode: 502,
+          message: 'Ollama returned non-object JSON.'
+        };
         return this._buildFallback('model returned non-object JSON');
       }
 
@@ -142,8 +234,18 @@ User query: "${text}"${accessibleHint}${floorHint}`;
     } catch (err) {
       clearTimeout(timer);
       if (err.name === 'AbortError' || err.code === 'ABORT_ERR') {
+        this.lastError = {
+          code: 'OLLAMA_TIMEOUT',
+          statusCode: 504,
+          message: `Local Ollama request timed out after ${this.timeoutMs}ms.`
+        };
         return this._buildFallback('local SLM request timed out');
       }
+      this.lastError = {
+        code: 'OLLAMA_UNAVAILABLE',
+        statusCode: 503,
+        message: 'Local Ollama runtime is unavailable.'
+      };
       return this._buildFallback('local SLM runtime unavailable');
     }
   }

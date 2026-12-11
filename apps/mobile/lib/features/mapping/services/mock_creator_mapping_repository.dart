@@ -209,4 +209,82 @@ class MockCreatorMappingRepository implements ICreatorMappingRepository {
       message: 'Map successfully stored in local mock repository (Mock In-Memory Persistence — backend endpoint not connected).',
     );
   }
+
+  @override
+  Future<BuildingModel> unpublishBuilding(String buildingId) async {
+    await _maybeDelay();
+    BuildingModel? updated;
+    for (final key in _publishedMaps.keys.toList()) {
+      final item = _publishedMaps[key]!;
+      if (item.building.id == buildingId) {
+        _publishedMaps.remove(key);
+        updated = item.building.copyWith(
+          isPublished: false,
+          qrEnabled: false,
+        );
+        _drafts[key] = item.copyWith(
+          building: updated,
+          lifecycleState: MapLifecycleState.draft,
+        );
+      }
+    }
+    return updated ??
+        BuildingModel(
+          id: buildingId,
+          name: 'Building',
+          category: 'Campus',
+          address: '',
+          latitude: 0.0,
+          longitude: 0.0,
+          isPublished: false,
+          qrEnabled: false,
+        );
+  }
+
+  @override
+  Future<void> deleteFloor(String buildingId, String floorId) async {
+    await _maybeDelay();
+    _drafts.removeWhere((_, d) => d.building.id == buildingId && d.floor.id == floorId);
+    _publishedMaps.removeWhere((_, d) => d.building.id == buildingId && d.floor.id == floorId);
+  }
+
+  @override
+  Future<void> deleteBuilding(String buildingId) async {
+    await _maybeDelay();
+    _drafts.removeWhere((_, d) => d.building.id == buildingId);
+    _publishedMaps.removeWhere((_, d) => d.building.id == buildingId);
+  }
+
+  @override
+  Future<BuildingQrInfo> generateBuildingQr(
+    String buildingId, {
+    String? floorId,
+    bool regenerate = false,
+  }) async {
+    await _maybeDelay();
+    final publicId = 'map-${buildingId.replaceAll('bld-', '')}';
+    return BuildingQrInfo(
+      buildingId: buildingId,
+      publicMapId: publicId,
+      qrEnabled: true,
+      qrFloorId: floorId,
+      shareUrl: 'http://10.215.58.176:3000/map/$publicId',
+      deepLink: 'mapless://map/$publicId',
+    );
+  }
+
+  @override
+  Future<BuildingModel> revokeBuildingQr(String buildingId) async {
+    await _maybeDelay();
+    return BuildingModel(
+      id: buildingId,
+      name: 'Building',
+      category: 'Campus',
+      address: '',
+      latitude: 0.0,
+      longitude: 0.0,
+      isPublished: true,
+      qrEnabled: false,
+    );
+  }
 }

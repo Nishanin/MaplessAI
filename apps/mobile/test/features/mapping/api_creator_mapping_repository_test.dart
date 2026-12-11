@@ -176,5 +176,75 @@ void main() {
       expect(result.draft.lifecycleState, equals(MapLifecycleState.failed));
       expect(result.error, contains('Simulated server publishing error'));
     });
+
+    test('4. Persists building, floor, nodes, edges and uses canonical backend ID (with 409 retry safety)', () async {
+      final calls = <String>[];
+      final routingClient = _RoutingMockApiClient(
+        onPost: (url, body) async {
+          calls.add('POST $url');
+          if (url.endsWith('/mapping/buildings')) {
+            throw const NetworkException('Building exists', code: 'BUILDING_EXISTS', statusCode: 409);
+          }
+          if (url.endsWith('/floors')) {
+            return {
+              'success': true,
+              'floor': {
+                'id': 'floor-1',
+                'buildingId': 'canonical-bld-1',
+                'floorNumber': 1,
+                'name': 'First Floor',
+                'elevation': 0.0,
+              },
+            };
+          }
+          if (url.endsWith('/snapshots')) {
+            return {
+              'success': true,
+              'version': {'id': 'ver-1', 'versionTag': 'v1.0.0'},
+            };
+          }
+          return {'success': true};
+        },
+        onPut: (url, body) async {
+          calls.add('PUT $url');
+          return {
+            'success': true,
+            'building': {
+              'id': 'canonical-bld-1',
+              'name': 'VIT Computer Engineering',
+              'address': 'Upper Indira Nagar, Pune',
+              'category': 'college',
+              'latitude': 18.4636,
+              'longitude': 73.8682,
+            },
+          };
+        },
+      );
+
+      final repo = ApiCreatorMappingRepository(
+        apiClient: routingClient,
+        baseUrl: 'http://10.215.58.176:3000',
+      );
+      final result = await repo.publishMap(testDraft);
+
+      expect(result.isSuccess, isTrue);
+      expect(result.draft.building.id, equals('canonical-bld-1'));
+      expect(calls, contains('PUT http://10.215.58.176:3000/api/v1/mapping/buildings/vit-ce'));
+      expect(calls, contains('POST http://10.215.58.176:3000/api/v1/mapping/buildings/canonical-bld-1/floors'));
+      expect(calls, contains('POST http://10.215.58.176:3000/api/v1/versioning/buildings/canonical-bld-1/snapshots'));
+    });
   });
+}
+
+class _RoutingMockApiClient extends ApiClient {
+  final Future<Map<String, dynamic>> Function(String url, Map<String, dynamic> body) onPost;
+  final Future<Map<String, dynamic>> Function(String url, Map<String, dynamic> body) onPut;
+
+  _RoutingMockApiClient({required this.onPost, required this.onPut});
+
+  @override
+  Future<Map<String, dynamic>> post(String url, Map<String, dynamic> body) => onPost(url, body);
+
+  @override
+  Future<Map<String, dynamic>> put(String url, Map<String, dynamic> body) => onPut(url, body);
 }

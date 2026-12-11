@@ -32,4 +32,10 @@ class HttpSlmQueryService implements ISlmQueryService {
     final responseMap = await _apiClient.post(endpoint, query.toJson());
     return AiResponseModel.fromJson(responseMap);
   }
+
+  /// Fetches safe diagnostic status for the active backend SLM provider.
+  Future<Map<String, dynamic>> fetchProviderStatus({bool probe = false}) async {
+    final endpoint = '${ApiEndpoints.aiStatus(_baseUrl)}${probe ? '?probe=true' : ''}';
+    return _apiClient.get(endpoint);
+  }
 }

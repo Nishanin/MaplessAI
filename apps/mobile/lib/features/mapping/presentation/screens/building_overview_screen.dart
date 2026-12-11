@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/routing/app_router.dart';
+import '../../../../core/state/auth_state.dart';
 import '../../../../core/state/spatial_state.dart';
+import '../../state/creator_controller.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
@@ -16,10 +18,60 @@ import '../widgets/multi_floor_visualizer.dart';
 class BuildingOverviewScreen extends ConsumerWidget {
   const BuildingOverviewScreen({super.key});
 
+  Future<void> _confirmDeleteFloor(
+    BuildContext context,
+    WidgetRef ref,
+    String buildingId,
+    String floorId,
+    String floorName,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Floor?'),
+        content: Text(
+          'Deleting "$floorName" will remove this floor and all its nodes and '
+          'connections from the building map. Version history snapshots remain preserved.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Delete Floor'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final ok = await ref
+        .read(creatorProvider.notifier)
+        .deleteFloor(buildingId, floorId);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Deleted floor "$floorName"'
+              : (ref.read(creatorProvider).errorMessage ?? 'Delete floor failed'),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final spatialState = ref.watch(spatialStateProvider);
     final spatialNotifier = ref.read(spatialStateProvider.notifier);
+    final authState = ref.watch(authProvider);
+    final creatorState = ref.watch(creatorProvider);
+    final isCreator = authState.isCreatorWorkspace;
 
     final building = spatialState.selectedBuilding;
     final floors = spatialState.availableFloors;
@@ -232,6 +284,20 @@ class BuildingOverviewScreen extends ConsumerWidget {
                             Navigator.pushNamed(context, AppRouter.visitor);
                           },
                         ),
+                        if (isCreator && building != null)
+                          IconButton(
+                            tooltip: 'Delete Floor',
+                            icon: const Icon(Icons.delete_outline, color: AppColors.error),
+                            onPressed: creatorState.isLoading
+                                ? null
+                                : () => _confirmDeleteFloor(
+                                      context,
+                                      ref,
+                                      building.id,
+                                      selectedFloor.id,
+                                      selectedFloor.name,
+                                    ),
+                          ),
                       ],
                     ),
                   ],

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mapless_ai/core/state/auth_state.dart';
 import 'package:mapless_ai/core/widgets/app_navigation_shell.dart';
+import 'package:mapless_ai/features/auth/repositories/auth_repository.dart';
+import 'package:mapless_ai/features/auth/services/auth_token_storage.dart';
 import 'package:mapless_ai/features/mapping/presentation/screens/creator_mapping_screen.dart';
 import 'package:mapless_ai/features/mapping/presentation/screens/home_shell_screen.dart';
 import 'package:mapless_ai/features/mapping/presentation/widgets/map_controls.dart';
@@ -86,7 +88,10 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
-          authProvider.overrideWith((ref) => AuthController()
+          authProvider.overrideWith((ref) => AuthController(
+                repository: InMemoryAuthRepository(),
+                tokenStorage: InMemoryAuthTokenStorage(),
+              )
             ..state = const AuthState(
               status: AuthStatus.authenticated,
               user: AppUser(
@@ -130,7 +135,10 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
-          authProvider.overrideWith((ref) => AuthController()
+          authProvider.overrideWith((ref) => AuthController(
+                repository: InMemoryAuthRepository(),
+                tokenStorage: InMemoryAuthTokenStorage(),
+              )
             ..state = const AuthState(
               status: AuthStatus.authenticated,
               user: AppUser(
@@ -173,7 +181,10 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
-          authProvider.overrideWith((ref) => AuthController()
+          authProvider.overrideWith((ref) => AuthController(
+                repository: InMemoryAuthRepository(),
+                tokenStorage: InMemoryAuthTokenStorage(),
+              )
             ..state = const AuthState(
               status: AuthStatus.authenticated,
               user: AppUser(
@@ -216,7 +227,10 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
-          authProvider.overrideWith((ref) => AuthController()
+          authProvider.overrideWith((ref) => AuthController(
+                repository: InMemoryAuthRepository(),
+                tokenStorage: InMemoryAuthTokenStorage(),
+              )
             ..state = const AuthState(
               status: AuthStatus.authenticated,
               user: AppUser(
@@ -308,7 +322,10 @@ void main() {
     testWidgets('HomeShellScreen with Visitor user renders Visitor Navigation and hides Creator controls', (tester) async {
       final container = ProviderContainer(
         overrides: [
-          authProvider.overrideWith((ref) => AuthController()
+          authProvider.overrideWith((ref) => AuthController(
+                repository: InMemoryAuthRepository(),
+                tokenStorage: InMemoryAuthTokenStorage(),
+              )
             ..state = const AuthState(
               status: AuthStatus.authenticated,
               user: AppUser(
@@ -361,7 +378,10 @@ void main() {
     testWidgets('Visitor user navigating directly to Creator screens sees Creator Access Only guard', (tester) async {
       final container = ProviderContainer(
         overrides: [
-          authProvider.overrideWith((ref) => AuthController()
+          authProvider.overrideWith((ref) => AuthController(
+                repository: InMemoryAuthRepository(),
+                tokenStorage: InMemoryAuthTokenStorage(),
+              )
             ..state = const AuthState(
               status: AuthStatus.authenticated,
               user: AppUser(
@@ -394,7 +414,10 @@ void main() {
     testWidgets('HomeShellScreen with Visitor user renders without overflow at 360, 390, 430 widths', (tester) async {
       final container = ProviderContainer(
         overrides: [
-          authProvider.overrideWith((ref) => AuthController()
+          authProvider.overrideWith((ref) => AuthController(
+                repository: InMemoryAuthRepository(),
+                tokenStorage: InMemoryAuthTokenStorage(),
+              )
             ..state = const AuthState(
               status: AuthStatus.authenticated,
               user: AppUser(

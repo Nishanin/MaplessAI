@@ -163,7 +163,7 @@ void main() {
       expect(success, isTrue);
     });
 
-    test('5. Default baseUrl uses ApiConstants.localhostBaseUrl and versioningPrefix', () async {
+    test('5. Default baseUrl uses centralized ApiConstants.defaultBaseUrl and versioningPrefix', () async {
       final defaultService = VersioningService(apiClient: mockApiClient);
       mockApiClient.responseToReturn = {'versions': []};
 
@@ -172,7 +172,7 @@ void main() {
       expect(
         mockApiClient.lastGetUrl,
         equals(
-          '${ApiConstants.localhostBaseUrl}${ApiConstants.versioningPrefix}/buildings/default-bldg/history',
+          '${ApiConstants.defaultBaseUrl}${ApiConstants.versioningPrefix}/buildings/default-bldg/history',
         ),
       );
     });

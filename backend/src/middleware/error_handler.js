@@ -1,16 +1,21 @@
 function errorHandler(err, req, res, next) {
   const statusCode = err.statusCode || 500;
+  const isServerError = statusCode >= 500;
+  const safeMessage = isServerError
+    ? 'An internal server error occurred'
+    : (err.message || 'Request failed');
+
   const response = {
     error: {
-      code: err.code || 'INTERNAL_SERVER_ERROR',
-      message: err.message || 'An unexpected error occurred',
+      code: isServerError ? 'INTERNAL_SERVER_ERROR' : (err.code || 'REQUEST_ERROR'),
+      message: safeMessage,
       timestamp: new Date().toISOString(),
-      details: err.details || []
+      details: isServerError ? [] : (err.details || [])
     }
   };
 
   if (process.env.NODE_ENV !== 'test') {
-    console.error(`[ERROR] ${err.message}`, err.stack);
+    console.error(`[ERROR] ${req.method} ${req.originalUrl} -> ${statusCode}: ${err.message}`);
   }
 
   res.status(statusCode).json(response);

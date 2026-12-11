@@ -51,8 +51,9 @@ class VersioningRepository {
     const releaseLock = await this._buildingMutex.acquire(buildingId);
 
     if (this.isLivePostgres()) {
-      const client = await this.db.pool.connect();
+      let client;
       try {
+        client = await this.db.pool.connect();
         await client.query('BEGIN');
         // Lock the building row exclusively for this transaction
         const lockRes = await client.query(
@@ -77,8 +78,12 @@ class VersioningRepository {
           releaseLock
         };
       } catch (err) {
-        await client.query('ROLLBACK');
-        client.release();
+        if (client) {
+          try {
+            await client.query('ROLLBACK');
+          } catch (_) {}
+          client.release();
+        }
         releaseLock();
         throw err;
       }
@@ -149,7 +154,7 @@ class VersioningRepository {
         id,
         versionData.buildingId,
         versionData.versionNumber,
-        versionTag,
+        versionData.versionTag,
         JSON.stringify(graphSnapshot),
         versionData.changeSummary,
         versionData.createdBy,
@@ -161,7 +166,31 @@ class VersioningRepository {
       ];
       try {
         const res = await tx.client.query(query, values);
-        return this._formatRow(res.rows[0]);
+        const insertedVersion = this._formatRow(res.rows[0]);
+        await tx.client.query(
+          `INSERT INTO version_snapshots (
+            version_id, building_id, snapshot_payload, node_count, edge_count, floor_count
+          ) VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            insertedVersion.id,
+            versionData.buildingId,
+            JSON.stringify(graphSnapshot),
+            Array.isArray(graphSnapshot.nodes) ? graphSnapshot.nodes.length : 0,
+            Array.isArray(graphSnapshot.edges) ? graphSnapshot.edges.length : 0,
+            Array.isArray(graphSnapshot.floors)
+              ? graphSnapshot.floors.length
+              : (graphSnapshot.floor ? 1 : 0)
+          ]
+        );
+        await tx.client.query(
+          `UPDATE buildings
+           SET is_published = TRUE,
+               is_archived = FALSE,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $1`,
+          [versionData.buildingId]
+        );
+        return insertedVersion;
       } catch (err) {
         if (err.code === '23505') { // Postgres unique_violation
           const conflictError = new Error(`Duplicate version number ${versionData.versionNumber} for building ${versionData.buildingId}`);
@@ -269,6 +298,7 @@ class VersioningRepository {
       const query = `
         SELECT * FROM map_versions 
         WHERE building_id = $1 
+          AND COALESCE(is_deleted, FALSE) = FALSE
         ORDER BY version_number DESC;
       `;
       const res = await this.db.query(query, [buildingId]);
@@ -276,7 +306,7 @@ class VersioningRepository {
     }
 
     return this._inMemoryVersions
-      .filter(v => v.building_id === buildingId)
+      .filter(v => v.building_id === buildingId && !v.is_deleted)
       .sort((a, b) => b.version_number - a.version_number)
       .map(v => this._formatRow(v));
   }
@@ -295,10 +325,10 @@ class VersioningRepository {
       let query;
       let params;
       if (isNumber) {
-        query = 'SELECT * FROM map_versions WHERE building_id = $1 AND version_number = $2';
+        query = 'SELECT * FROM map_versions WHERE building_id = $1 AND version_number = $2 AND COALESCE(is_deleted, FALSE) = FALSE';
         params = [buildingId, versionNum];
       } else {
-        query = 'SELECT * FROM map_versions WHERE building_id = $1 AND id = $2';
+        query = 'SELECT * FROM map_versions WHERE building_id = $1 AND id = $2 AND COALESCE(is_deleted, FALSE) = FALSE';
         params = [buildingId, String(versionIdOrNumber)];
       }
       const res = await this.db.query(query, params);
@@ -307,7 +337,7 @@ class VersioningRepository {
     }
 
     const found = this._inMemoryVersions.find(v => {
-      if (v.building_id !== buildingId) return false;
+      if (v.building_id !== buildingId || v.is_deleted) return false;
       if (isNumber) return v.version_number === versionNum;
       return v.id === String(versionIdOrNumber);
     });
@@ -315,43 +345,139 @@ class VersioningRepository {
     return found ? this._formatRow(found) : null;
   }
 
+  async softDeleteVersion(buildingId, versionIdOrNumber, deletedBy, tx = null) {
+    const isNumber = !isNaN(Number(versionIdOrNumber));
+    const versionNum = isNumber ? Number(versionIdOrNumber) : null;
+
+    if (this.isLivePostgres()) {
+      const executor = tx && tx.type === 'postgres' ? tx.client : this.db;
+      const query = isNumber
+        ? `UPDATE map_versions
+           SET is_deleted = TRUE, deleted_at = NOW(), deleted_by = $3
+           WHERE building_id = $1 AND version_number = $2 AND COALESCE(is_deleted, FALSE) = FALSE
+           RETURNING *`
+        : `UPDATE map_versions
+           SET is_deleted = TRUE, deleted_at = NOW(), deleted_by = $3
+           WHERE building_id = $1 AND id = $2 AND COALESCE(is_deleted, FALSE) = FALSE
+           RETURNING *`;
+      const res = await executor.query(query, [
+        buildingId,
+        isNumber ? versionNum : String(versionIdOrNumber),
+        deletedBy
+      ]);
+      if (res.rows.length === 0) return null;
+      return this._formatRow(res.rows[0]);
+    }
+
+    const found = this._inMemoryVersions.find(v => {
+      if (v.building_id !== buildingId || v.is_deleted) return false;
+      if (isNumber) return v.version_number === versionNum;
+      return v.id === String(versionIdOrNumber);
+    });
+    if (!found) return null;
+    found.is_deleted = true;
+    found.deleted_at = new Date().toISOString();
+    found.deleted_by = deletedBy;
+    return this._formatRow(found);
+  }
+
   /**
    * Retrieves the current active map state for a building.
    * @param {string} buildingId
    * @returns {Promise<object>}
    */
-  async getActiveMapState(buildingId) {
+  async getActiveMapState(buildingId, tx = null) {
     if (this.isLivePostgres()) {
-      const floorsRes = await this.db.query('SELECT * FROM floors WHERE building_id = $1', [buildingId]);
-      const floorIds = floorsRes.rows.map(f => f.id);
+      const executor = tx && tx.type === 'postgres' ? tx.client : this.db;
+      const bldRes = await executor.query('SELECT * FROM buildings WHERE id = $1', [buildingId]);
+      const floorsRes = await executor.query(
+        'SELECT * FROM floors WHERE building_id = $1 ORDER BY floor_number ASC',
+        [buildingId]
+      );
+      const floors = floorsRes.rows.map(f => ({
+        id: f.id,
+        buildingId: f.building_id,
+        floorNumber: f.floor_number,
+        name: f.name,
+        elevation: Number(f.elevation ?? 0.0),
+        metadata: f.metadata || {}
+      }));
+      const floorIds = floors.map(f => f.id);
 
       let nodes = [];
       let edges = [];
       let semanticMetadata = [];
 
       if (floorIds.length > 0) {
-        const nodesRes = await this.db.query('SELECT * FROM nodes WHERE floor_id = ANY($1)', [floorIds]);
-        nodes = nodesRes.rows;
+        const nodesRes = await executor.query(
+          'SELECT * FROM nodes WHERE floor_id = ANY($1) ORDER BY created_at ASC, id ASC',
+          [floorIds]
+        );
+        nodes = nodesRes.rows.map(n => ({
+          id: n.id,
+          name: n.name,
+          category: n.category,
+          floorId: n.floor_id,
+          x: Number(n.x),
+          y: Number(n.y),
+          accessible: Boolean(n.accessible),
+          metadata: n.metadata || {}
+        }));
         const nodeIds = nodes.map(n => n.id);
 
         if (nodeIds.length > 0) {
-          const edgesRes = await this.db.query(
-            'SELECT * FROM edges WHERE start_node_id = ANY($1) OR end_node_id = ANY($1)',
+          const edgesRes = await executor.query(
+            'SELECT * FROM edges WHERE start_node_id = ANY($1) OR end_node_id = ANY($1) ORDER BY created_at ASC, id ASC',
             [nodeIds]
           );
-          edges = edgesRes.rows;
-
-          const metaRes = await this.db.query(
-            'SELECT * FROM semantic_metadata WHERE entity_id = ANY($1)',
-            [[...nodeIds, ...floorIds, buildingId]]
-          );
-          semanticMetadata = metaRes.rows;
+          edges = edgesRes.rows.map(e => ({
+            id: e.id,
+            startNodeId: e.start_node_id,
+            endNodeId: e.end_node_id,
+            distance: Number(e.distance),
+            bearing: Number(e.bearing),
+            accessible: Boolean(e.accessible),
+            blocked: Boolean(e.blocked),
+            metadata: e.metadata || {}
+          }));
         }
+
+        const entityIds = [...nodeIds, ...floorIds, buildingId];
+        const metaRes = await executor.query(
+          'SELECT * FROM semantic_metadata WHERE entity_id = ANY($1)',
+          [entityIds]
+        );
+        semanticMetadata = metaRes.rows.map(m => ({
+          id: m.id,
+          entityId: m.entity_id,
+          entityType: m.entity_type,
+          tags: m.tags || [],
+          aliases: m.aliases || [],
+          description: m.description,
+          department: m.department,
+          operationalHours: m.operational_hours,
+          capacity: m.capacity,
+          customAttributes: m.custom_attributes || {}
+        }));
       }
+
+      const buildingRow = bldRes.rows[0];
+      const building = buildingRow
+        ? {
+            id: buildingRow.id,
+            name: buildingRow.name,
+            address: buildingRow.address,
+            category: buildingRow.category,
+            latitude: Number(buildingRow.latitude),
+            longitude: Number(buildingRow.longitude),
+            metadata: buildingRow.metadata || {}
+          }
+        : undefined;
 
       return {
         buildingId,
-        floors: floorsRes.rows,
+        ...(building ? { building } : {}),
+        floors,
         nodes,
         edges,
         semanticMetadata
@@ -380,18 +506,62 @@ class VersioningRepository {
 
     if (tx.type === 'postgres') {
       const client = tx.client;
-      // 1. Delete existing active graph for building
+      // 0. Upsert building metadata if provided
+      if (safeSnapshot.building && typeof safeSnapshot.building === 'object') {
+        const b = safeSnapshot.building;
+        await client.query(
+          `INSERT INTO buildings (id, name, address, category, latitude, longitude, metadata)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (id) DO UPDATE SET
+             name = EXCLUDED.name,
+             address = EXCLUDED.address,
+             category = EXCLUDED.category,
+             latitude = EXCLUDED.latitude,
+             longitude = EXCLUDED.longitude,
+             metadata = EXCLUDED.metadata,
+             updated_at = CURRENT_TIMESTAMP`,
+          [
+            buildingId,
+            b.name || buildingId,
+            b.address || '',
+            b.category || 'building',
+            b.latitude ?? 0.0,
+            b.longitude ?? 0.0,
+            JSON.stringify(b.metadata || {})
+          ]
+        );
+      }
+
+      // 1. Delete existing semantic metadata & active graph for building
+      await client.query(
+        `DELETE FROM semantic_metadata
+         WHERE (entity_type = 'building' AND entity_id = $1)
+            OR (entity_type = 'floor' AND entity_id IN (SELECT id FROM floors WHERE building_id = $1))
+            OR (entity_type = 'node' AND entity_id IN (SELECT id FROM nodes WHERE floor_id IN (SELECT id FROM floors WHERE building_id = $1)))
+            OR (entity_type = 'edge' AND entity_id IN (
+              SELECT id FROM edges
+              WHERE start_node_id IN (SELECT id FROM nodes WHERE floor_id IN (SELECT id FROM floors WHERE building_id = $1))
+                 OR end_node_id IN (SELECT id FROM nodes WHERE floor_id IN (SELECT id FROM floors WHERE building_id = $1))
+            ))`,
+        [buildingId]
+      );
       await client.query('DELETE FROM edges WHERE start_node_id IN (SELECT id FROM nodes WHERE floor_id IN (SELECT id FROM floors WHERE building_id = $1))', [buildingId]);
       await client.query('DELETE FROM nodes WHERE floor_id IN (SELECT id FROM floors WHERE building_id = $1)', [buildingId]);
-      await client.query('DELETE FROM semantic_metadata WHERE entity_id = $1 OR entity_id IN (SELECT id FROM floors WHERE building_id = $1)', [buildingId]);
       await client.query('DELETE FROM floors WHERE building_id = $1', [buildingId]);
 
       // 2. Re-insert floors
       const floors = safeSnapshot.floors || (safeSnapshot.floor ? [safeSnapshot.floor] : []);
       for (const f of floors) {
         await client.query(
-          'INSERT INTO floors (id, building_id, floor_number, name, elevation, metadata) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name',
-          [f.id, buildingId, f.floorNumber || f.floor_number || 0, f.name || 'Floor', f.elevation || 0.0, JSON.stringify(f.metadata || {})]
+          `INSERT INTO floors (id, building_id, floor_number, name, elevation, metadata)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (id) DO UPDATE SET
+             floor_number = EXCLUDED.floor_number,
+             name = EXCLUDED.name,
+             elevation = EXCLUDED.elevation,
+             metadata = EXCLUDED.metadata,
+             updated_at = CURRENT_TIMESTAMP`,
+          [f.id, buildingId, f.floorNumber ?? f.floor_number ?? 0, f.name || 'Floor', f.elevation ?? 0.0, JSON.stringify(f.metadata || {})]
         );
       }
 
@@ -417,7 +587,17 @@ class VersioningRepository {
       const meta = safeSnapshot.semanticMetadata || safeSnapshot.semantic_metadata || [];
       for (const m of meta) {
         await client.query(
-          'INSERT INTO semantic_metadata (entity_id, entity_type, tags, aliases, description, department, operational_hours, capacity, custom_attributes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+          `INSERT INTO semantic_metadata (entity_id, entity_type, tags, aliases, description, department, operational_hours, capacity, custom_attributes)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           ON CONFLICT (entity_id, entity_type) DO UPDATE SET
+             tags = EXCLUDED.tags,
+             aliases = EXCLUDED.aliases,
+             description = EXCLUDED.description,
+             department = EXCLUDED.department,
+             operational_hours = EXCLUDED.operational_hours,
+             capacity = EXCLUDED.capacity,
+             custom_attributes = EXCLUDED.custom_attributes,
+             updated_at = CURRENT_TIMESTAMP`,
           [
             m.entityId || m.entity_id,
             m.entityType || m.entity_type,
@@ -426,7 +606,7 @@ class VersioningRepository {
             m.description || null,
             m.department || null,
             m.operationalHours || m.operational_hours || null,
-            m.capacity || null,
+            m.capacity ?? null,
             JSON.stringify(m.customAttributes || m.custom_attributes || {})
           ]
         );

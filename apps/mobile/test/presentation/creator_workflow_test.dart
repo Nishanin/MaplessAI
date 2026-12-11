@@ -6,10 +6,14 @@ import 'package:mapless_ai/core/models/edge_model.dart';
 import 'package:mapless_ai/core/models/floor_model.dart';
 import 'package:mapless_ai/core/models/node_model.dart';
 import 'package:mapless_ai/core/routing/app_router.dart';
+import 'package:mapless_ai/core/state/auth_state.dart';
+import 'package:mapless_ai/features/auth/repositories/auth_repository.dart';
+import 'package:mapless_ai/features/auth/services/auth_token_storage.dart';
 import 'package:mapless_ai/features/mapping/presentation/screens/creator_editor_screen.dart';
 import 'package:mapless_ai/features/mapping/presentation/screens/creator_mapping_screen.dart';
 import 'package:mapless_ai/features/mapping/presentation/screens/creator_preview_screen.dart';
 import 'package:mapless_ai/features/mapping/presentation/screens/creator_publish_screen.dart';
+import 'package:mapless_ai/features/mapping/presentation/screens/login_screen.dart';
 import 'package:mapless_ai/features/mapping/state/creator_controller.dart';
 
 void main() {
@@ -61,7 +65,7 @@ void main() {
       blocked: false,
     );
 
-    testWidgets('Creator sub-routes resolve to correct screen widgets in AppRouter', (tester) async {
+    testWidgets('Creator sub-routes resolve to correct screen widgets in AppRouter for authenticated Creator', (tester) async {
       final routesToVerify = <String, Type>{
         AppRouter.creator: CreatorMappingScreen,
         AppRouter.creatorEditor: CreatorEditorScreen,
@@ -69,22 +73,60 @@ void main() {
         AppRouter.creatorPublish: CreatorPublishScreen,
       };
 
+      for (final entry in routesToVerify.entries) {
+        final container = ProviderContainer(
+          overrides: [
+            authProvider.overrideWith(
+              (ref) => AuthController(
+                repository: InMemoryAuthRepository(),
+                tokenStorage: InMemoryAuthTokenStorage(),
+              )..state = const AuthState(
+                  status: AuthStatus.authenticated,
+                  user: AppUser(
+                    id: 'usr-creator-test',
+                    name: 'Creator Tester',
+                    email: 'creator@mapless.test',
+                    role: UserRole.creator,
+                  ),
+                ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              key: ValueKey(entry.key),
+              initialRoute: entry.key,
+              onGenerateRoute: AppRouter.generateRoute,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byType(entry.value),
+          findsOneWidget,
+          reason: 'Authenticated Creator route ${entry.key} should render ${entry.value}',
+        );
+      }
+    });
+
+    testWidgets('Unauthenticated user navigating to Creator route is guarded to LoginScreen', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) {
-              for (final entry in routesToVerify.entries) {
-                final route = AppRouter.generateRoute(RouteSettings(name: entry.key));
-                expect(route, isA<MaterialPageRoute>());
-                final pageRoute = route as MaterialPageRoute;
-                final widget = pageRoute.builder(context);
-                expect(widget.runtimeType, equals(entry.value));
-              }
-              return const SizedBox();
-            },
+        const ProviderScope(
+          child: MaterialApp(
+            initialRoute: AppRouter.creator,
+            onGenerateRoute: AppRouter.generateRoute,
           ),
         ),
       );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.byType(CreatorMappingScreen), findsNothing);
     });
 
     testWidgets('Creator Dashboard renders projects, counters, and Phase 4 stub notice', (tester) async {
@@ -186,7 +228,7 @@ void main() {
       expect(find.text('Edges (Walkable)'), findsOneWidget);
       expect(find.text('Blocked Edges'), findsOneWidget);
       expect(find.text('Graph Visual Layout'), findsOneWidget);
-      expect(find.textContaining('Mock Persistence: Local in-memory repository'), findsOneWidget);
+      expect(find.textContaining('Persistence: Offline Mock Repository (In-Memory)'), findsOneWidget);
       expect(find.text('Return to Editor'), findsOneWidget);
       expect(find.text('Proceed to Publish'), findsOneWidget);
     });
@@ -218,7 +260,7 @@ void main() {
 
       expect(find.text('Publish Indoor Map'), findsOneWidget);
       expect(find.textContaining('Graph validation passed'), findsOneWidget);
-      expect(find.textContaining('Mock Storage Persistence Notice'), findsOneWidget);
+      expect(find.textContaining('Offline Mock Persistence (Testing Only)'), findsOneWidget);
       expect(find.text('Publish Map'), findsOneWidget);
 
       // Tap Publish Map

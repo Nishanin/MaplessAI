@@ -48,8 +48,10 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen> {
     );
 
     if (confirmed == true && mounted) {
-      ref.read(authProvider.notifier).logout();
-      Navigator.of(context).pushNamedAndRemoveUntil(AppRouter.login, (route) => false);
+      await ref.read(authProvider.notifier).logout();
+      if (mounted) {
+        Navigator.of(context).pushNamedAndRemoveUntil(AppRouter.login, (route) => false);
+      }
     }
   }
 
@@ -58,7 +60,7 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen> {
     final authState = ref.watch(authProvider);
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isCompact = screenWidth < 380;
-    final isCreator = authState.user?.role == UserRole.creator;
+    final isCreator = authState.isCreatorWorkspace;
 
     final destinations = isCreator
         ? const [

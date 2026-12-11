@@ -1,7 +1,10 @@
 const fs = require('fs');
 const path = require('path');
 const request = require('supertest');
+const jwt = require('jsonwebtoken');
 const app = require('../src/app');
+const config = require('../src/config/env');
+const authRepository = require('../src/features/auth/auth.repository');
 const versioningService = require('../src/features/versioning/versioning.service');
 const versioningRepo = require('../src/features/versioning/versioning.repository');
 const { computeSnapshotDiff } = require('../src/features/versioning/version_diff');
@@ -341,10 +344,42 @@ describe('Map Versioning Feature Suite (Owner: Piyush)', () => {
 
   describe('HTTP REST API Integration via Express Router', () => {
     const apiBuilding = 'vit-api-demo';
+    let creatorToken;
+    let findByIdSpy;
+
+    beforeAll(() => {
+      creatorToken = jwt.sign(
+        {
+          sub: '00000000-0000-0000-0000-000000000001',
+          email: 'creator@mapless.test',
+          role: 'creator',
+          type: 'access'
+        },
+        config.jwt.secret,
+        {
+          algorithm: config.jwt.algorithm,
+          issuer: config.jwt.issuer,
+          audience: config.jwt.audience,
+          expiresIn: '15m'
+        }
+      );
+      findByIdSpy = jest.spyOn(authRepository, 'findById').mockResolvedValue({
+        id: '00000000-0000-0000-0000-000000000001',
+        name: 'Test Creator',
+        email: 'creator@mapless.test',
+        role: 'creator',
+        is_active: true
+      });
+    });
+
+    afterAll(() => {
+      if (findByIdSpy) findByIdSpy.mockRestore();
+    });
 
     it('POST /api/v1/versioning/buildings/:buildingId/snapshots should publish version', async () => {
       const res = await request(app)
         .post(`/api/v1/versioning/buildings/${apiBuilding}/snapshots`)
+        .set('Authorization', `Bearer ${creatorToken}`)
         .send({
           snapshotData: vitFloor1,
           changeSummary: 'API snapshot walkthrough',
@@ -384,6 +419,7 @@ describe('Map Versioning Feature Suite (Owner: Piyush)', () => {
 
       await request(app)
         .post(`/api/v1/versioning/buildings/${apiBuilding}/snapshots`)
+        .set('Authorization', `Bearer ${creatorToken}`)
         .send({
           snapshotData: mod,
           changeSummary: 'Added auditorium',
@@ -404,6 +440,7 @@ describe('Map Versioning Feature Suite (Owner: Piyush)', () => {
     it('POST /api/v1/versioning/buildings/:buildingId/rollback should rollback to previous version as new version', async () => {
       const res = await request(app)
         .post(`/api/v1/versioning/buildings/${apiBuilding}/rollback`)
+        .set('Authorization', `Bearer ${creatorToken}`)
         .send({
           targetVersion: 1,
           restoredBy: 'piyush-admin',
@@ -419,6 +456,7 @@ describe('Map Versioning Feature Suite (Owner: Piyush)', () => {
     it('should return 400 when missing required audit fields on snapshot creation', async () => {
       const res = await request(app)
         .post(`/api/v1/versioning/buildings/${apiBuilding}/snapshots`)
+        .set('Authorization', `Bearer ${creatorToken}`)
         .send({
           snapshotData: {}
           // missing changeSummary and createdBy
@@ -441,6 +479,7 @@ describe('Map Versioning Feature Suite (Owner: Piyush)', () => {
 
       const snap1Res = await request(app)
         .post(`/api/v1/versioning/buildings/${bld}/snapshots`)
+        .set('Authorization', `Bearer ${creatorToken}`)
         .send({
           graphSnapshot: {
             nodes: [{ id: 'n1', floorId: 'f1', name: 'Entrance', x: 0, y: 0, category: 'entrance', accessible: true }],
@@ -455,6 +494,7 @@ describe('Map Versioning Feature Suite (Owner: Piyush)', () => {
 
       const snap2Res = await request(app)
         .post(`/api/v1/versioning/buildings/${bld}/snapshots`)
+        .set('Authorization', `Bearer ${creatorToken}`)
         .send({
           graphSnapshot: {
             nodes: [
@@ -481,11 +521,93 @@ describe('Map Versioning Feature Suite (Owner: Piyush)', () => {
 
       const rollbackRes = await request(app)
         .post(`/api/v1/versioning/buildings/${bld}/rollback`)
+        .set('Authorization', `Bearer ${creatorToken}`)
         .send({ targetVersion: 1, restoredBy: 'qa-tester' });
 
       expect(rollbackRes.statusCode).toBe(200);
       expect(rollbackRes.body.newVersion.graphSnapshot.nodes.map(n => n.id)).toEqual(['n1']);
       expect(rollbackRes.body.newVersion.graphSnapshot.edges).toEqual([]);
+    });
+
+    it('DELETE /versions/:versionId soft-deletes older versions and protects the active latest version', async () => {
+      const bldDel = 'bld-soft-delete-test';
+
+      const s1 = await request(app)
+        .post(`/api/v1/versioning/buildings/${bldDel}/snapshots`)
+        .set('Authorization', `Bearer ${creatorToken}`)
+        .send({
+          graphSnapshot: { nodes: [{ id: 'n1', floorId: 'f1', name: 'Start', x: 0, y: 0, category: 'entrance', accessible: true }], edges: [] },
+          changeSummary: 'v1 baseline',
+          createdBy: 'qa-tester'
+        });
+      expect(s1.statusCode).toBe(201);
+
+      const s2 = await request(app)
+        .post(`/api/v1/versioning/buildings/${bldDel}/snapshots`)
+        .set('Authorization', `Bearer ${creatorToken}`)
+        .send({
+          graphSnapshot: { nodes: [{ id: 'n1', floorId: 'f1', name: 'Start', x: 0, y: 0, category: 'entrance', accessible: true }], edges: [] },
+          changeSummary: 'v2 latest',
+          createdBy: 'qa-tester'
+        });
+      expect(s2.statusCode).toBe(201);
+
+      // Visitor cannot delete a version
+      const visitorToken = jwt.sign(
+        {
+          sub: '00000000-0000-0000-0000-000000000002',
+          email: 'visitor@mapless.test',
+          role: 'visitor',
+          type: 'access'
+        },
+        config.jwt.secret,
+        {
+          algorithm: config.jwt.algorithm,
+          issuer: config.jwt.issuer,
+          audience: config.jwt.audience,
+          expiresIn: '15m'
+        }
+      );
+      findByIdSpy.mockResolvedValueOnce({
+        id: '00000000-0000-0000-0000-000000000002',
+        name: 'Test Visitor',
+        email: 'visitor@mapless.test',
+        role: 'visitor',
+        is_active: true
+      });
+      const visitorRes = await request(app)
+        .delete(`/api/v1/versioning/buildings/${bldDel}/versions/${s1.body.version.id}`)
+        .set('Authorization', `Bearer ${visitorToken}`);
+      expect(visitorRes.statusCode).toBe(403);
+
+      // Active (latest) version v2 is protected
+      const activeDelRes = await request(app)
+        .delete(`/api/v1/versioning/buildings/${bldDel}/versions/${s2.body.version.id}`)
+        .set('Authorization', `Bearer ${creatorToken}`);
+      expect(activeDelRes.statusCode).toBe(400);
+      expect(activeDelRes.body.error.code).toBe('ACTIVE_VERSION_PROTECTED');
+
+      // Older version v1 can be soft-deleted
+      const delRes = await request(app)
+        .delete(`/api/v1/versioning/buildings/${bldDel}/versions/${s1.body.version.id}`)
+        .set('Authorization', `Bearer ${creatorToken}`);
+      expect(delRes.statusCode).toBe(200);
+      expect(delRes.body.success).toBe(true);
+      expect(delRes.body.deletedVersion.deleted).toBe(true);
+      expect(delRes.body.deletedVersion.versionId).toBe(s1.body.version.id);
+
+      // Subsequent history excludes soft-deleted v1 and keeps v2
+      const histRes = await request(app)
+        .get(`/api/v1/versioning/buildings/${bldDel}/versions`);
+      expect(histRes.statusCode).toBe(200);
+      expect(histRes.body.versions.map(v => v.id)).toEqual([s2.body.version.id]);
+
+      // Re-deleting already soft-deleted version returns 404
+      const missingRes = await request(app)
+        .delete(`/api/v1/versioning/buildings/${bldDel}/versions/${s1.body.version.id}`)
+        .set('Authorization', `Bearer ${creatorToken}`);
+      expect(missingRes.statusCode).toBe(404);
+      expect(missingRes.body.error.code).toBe('VERSION_NOT_FOUND');
     });
   });
 });

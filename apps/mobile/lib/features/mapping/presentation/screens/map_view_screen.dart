@@ -7,6 +7,7 @@ import '../../../../core/routing/app_router.dart';
 import '../../../../core/state/spatial_state.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../navigation/state/navigation_controller.dart';
 import '../../state/mapping_controller.dart';
 import '../widgets/indoor_canvas.dart';
 
@@ -50,6 +51,7 @@ class _MapViewScreenState extends ConsumerState<MapViewScreen> {
   Widget build(BuildContext context) {
     final mappingState = ref.watch(mappingProvider);
     final spatialState = ref.watch(spatialStateProvider);
+    final navState = ref.watch(navigationProvider);
     final spatialNotifier = ref.read(spatialStateProvider.notifier);
 
     final activeBuilding = spatialState.selectedBuilding ?? mappingState.building;
@@ -61,6 +63,12 @@ class _MapViewScreenState extends ConsumerState<MapViewScreen> {
     final edges = spatialState.availableEdges.isNotEmpty
         ? spatialState.availableEdges
         : mappingState.edges;
+
+    final floorNodeIds = nodes.map((n) => n.id).toSet();
+    final activeRoute = navState.currentRoute;
+    final highlightedFloorRouteNodeIds = (activeRoute != null && activeRoute.success)
+        ? activeRoute.pathNodeIds.where(floorNodeIds.contains).toList()
+        : const <String>[];
 
     final activeLocationId =
         spatialState.selectedCurrentLocation?.id ?? mappingState.visitorCurrentNodeId;
@@ -130,21 +138,74 @@ class _MapViewScreenState extends ConsumerState<MapViewScreen> {
                 ),
               ),
 
-              // Interactive 2D Map Canvas
-              Expanded(
-                child: IndoorCanvas(
-                  nodes: nodes,
-                  edges: edges,
-                  selectedNodeId: selectedNode?.id ?? spatialState.selectedDestination?.id,
-                  visitorNodeId: activeLocationId,
-                  transformationController: _transformController,
-                  showLabels: _showLabels,
-                  showAccessibilityBadges: _showAccessibility,
-                  onNodeTapped: (node) {
-                    spatialNotifier.selectNode(node);
-                    ref.read(mappingProvider.notifier).selectNode(node.id);
-                  },
+              // Active Route Banner (when navigation route exists)
+              if (activeRoute != null && activeRoute.success)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  color: Colors.green.shade50,
+                  child: Row(
+                    children: [
+                      const Icon(Icons.alt_route, size: 18, color: Colors.green),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Active Route • ${activeRoute.totalDistance.toStringAsFixed(1)} m'
+                          '${highlightedFloorRouteNodeIds.isEmpty ? " (on another floor)" : ""}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pushNamed(context, AppRouter.navigation),
+                        child: const Text('Directions'),
+                      ),
+                    ],
+                  ),
                 ),
+
+              // Interactive 2D Map Canvas (or clean empty state)
+              Expanded(
+                child: nodes.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.lg),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.map_outlined, size: 48, color: AppColors.textMuted),
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(
+                                'No Mapped Locations on This Floor',
+                                style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.bold),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                'Switch floors or ask a Creator to add nodes and connections.',
+                                style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : IndoorCanvas(
+                        nodes: nodes,
+                        edges: edges,
+                        selectedNodeId: selectedNode?.id ?? spatialState.selectedDestination?.id,
+                        visitorNodeId: activeLocationId,
+                        highlightedPathNodeIds: highlightedFloorRouteNodeIds,
+                        transformationController: _transformController,
+                        showLabels: _showLabels,
+                        showAccessibilityBadges: _showAccessibility,
+                        onNodeTapped: (node) {
+                          spatialNotifier.selectNode(node);
+                          ref.read(mappingProvider.notifier).selectNode(node.id);
+                        },
+                      ),
               ),
 
               // Node Inspector Bottom Sheet Panel (appears when node is tapped)

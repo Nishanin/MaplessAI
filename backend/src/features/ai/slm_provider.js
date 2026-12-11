@@ -50,7 +50,7 @@ const ALLOWED_CONSTRAINTS = Object.freeze([
   'capacityMin'
 ]);
 
-const ALLOWED_PROVIDERS = Object.freeze(['deterministic', 'mock', 'local']);
+const ALLOWED_PROVIDERS = Object.freeze(['deterministic', 'mock', 'local', 'ollama', 'gemini']);
 
 const FORBIDDEN_SECURITY_PATTERNS = Object.freeze([
   {
@@ -302,6 +302,11 @@ function getSlmProvider(requestedProvider, options = {}) {
   const { MockSlmProvider } = require('./mock_slm_provider');
 
   switch (providerName) {
+    case 'gemini': {
+      const { GeminiSlmProvider } = require('./gemini_slm_provider');
+      return new GeminiSlmProvider(options);
+    }
+    case 'ollama':
     case 'local': {
       const { LocalSlmProvider } = require('./local_slm_provider');
       return new LocalSlmProvider(options);
@@ -313,11 +318,43 @@ function getSlmProvider(requestedProvider, options = {}) {
   }
 }
 
+/**
+ * Returns safe diagnostic status for the currently configured SLM provider.
+ * Never exposes API keys or credentials.
+ */
+async function getProviderStatus(options = {}) {
+  const providerName = (options.provider || process.env.SLM_PROVIDER || 'deterministic').toLowerCase().trim();
+  if (!ALLOWED_PROVIDERS.includes(providerName)) {
+    return {
+      provider: providerName,
+      mode: 'unavailable',
+      model: null,
+      available: false,
+      code: 'UNSUPPORTED_PROVIDER',
+      message: `Unsupported SLM provider: "${providerName}".`
+    };
+  }
+
+  const provider = getSlmProvider(providerName, options);
+  if (typeof provider.checkAvailability === 'function') {
+    return provider.checkAvailability({ probe: Boolean(options.probe) });
+  }
+
+  return {
+    provider: 'deterministic',
+    mode: 'deterministic',
+    model: 'MockSlmProvider',
+    available: true,
+    message: 'Deterministic testing mode active (no live LLM).'
+  };
+}
+
 module.exports = {
   BaseSlmProvider,
   validateProviderOutput,
   validateSemanticConsistency,
   getSlmProvider,
+  getProviderStatus,
   ALLOWED_INTENTS,
   ALLOWED_ENTITY_TYPES,
   ALLOWED_CONSTRAINTS,
